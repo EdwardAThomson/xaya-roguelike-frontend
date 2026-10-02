@@ -103,8 +103,8 @@ the frontend built (`npx tsc` → `dist/`), the xayax venv at
   proof well past anything the tests cover.
 - `npm run duel` — a full two-player duel through the real UI
   (`duel.mjs`): one player walks onto a gate, picks "Wait here for a
-  duel", types the largest stake the character can cover into the stake
-  field and then a floor of 1 into the minimum field, the challenger joins
+  duel", and on the one stake dialog types the largest stake the character
+  can cover, ticks every bag item and sets a floor of 1, the challenger joins
   from their own side of the same gate putting up only that floor, and they
   bump into each other until one falls. The run fails if the on-chain pot is
   simply twice the host's stake, so a silently matched join cannot pass for
