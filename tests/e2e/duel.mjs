@@ -24,6 +24,17 @@ const NAME_B = process.env.ROG_B || `duelB${STAMP}`;
 const OPPOSITE = { north: "south", south: "north", east: "west", west: "east" };
 const DIRS = { east: [1, 0], west: [-1, 0], north: [0, 1], south: [0, -1] };
 
+/**
+ * ROG_VIDEO=<dir> records each player's browser to a .webm in that
+ * directory. Off by default: recording is for making a demo, not for
+ * testing, and it slows the run down.
+ *
+ * ROG_ONLY_DUEL=1 stops after the fought-out duel, skipping the stall
+ * scenario, so a recording is the fight and not the housekeeping after it.
+ */
+const VIDEO_DIR = process.env.ROG_VIDEO || "";
+const ONLY_DUEL = process.env.ROG_ONLY_DUEL === "1";
+
 const findings = [];
 /** Set once the fight loop is reached; drives one actor's duel move. */
 let duelStep = null;
@@ -137,11 +148,26 @@ function driver(page, name) {
 
   /** Walk onto the gate in `dir` of the current room and open its dialog. */
   async function standOnGate(dir) {
-    const walls = (await map()).walls;
+    // Re-read the walls as we go. Reading them ONCE before the loop is a
+    // trap: this is called straight after the arena-confirming run, so it
+    // captured the ARENA's geometry and then the hub session replaced the
+    // session underneath it -- leaving the walk pathfinding across one map
+    // while standing in another. It failed one step from the gate, and only
+    // on a fresh world, because a world that already has its arena skips
+    // the run that causes the swap.
+    let walls = (await map()).walls;
+    let wallsFor = null;
     for (let i = 0; i < 300; i++) {
       const s = await state();
       const sess = s.session;
       if (!sess) { await sleep(200); continue; }
+      // Cheap identity for "the map changed under us": the gate layout of
+      // the session we are actually standing in.
+      const sig = sess.gates.map((g) => `${g.direction}:${g.x},${g.y}`).join("|");
+      if (sig !== wallsFor) {
+        walls = (await map()).walls;
+        wallsFor = sig;
+      }
       const gate = sess.gates.find((g) => g.direction === dir);
       if (!gate) throw new Error(`[${name}] no ${dir} gate here`);
       const onGate = sess.playerX === gate.x && sess.playerY === gate.y;
@@ -159,7 +185,15 @@ function driver(page, name) {
       else await call("input", "move", step[0], step[1]);
       await sleep(70);
     }
-    throw new Error(`[${name}] could not reach the ${dir} gate`);
+    // Say WHY. "Could not reach the gate" is true of a player who is
+    // walking and blocked, and equally of one whose keys are being
+    // swallowed because the client is in the wrong mode -- and those need
+    // completely different fixes.
+    const s = await state();
+    throw new Error(`[${name}] could not reach the ${dir} gate ` +
+      `(mode=${s.mode} channelSession=${s.channelSession} ` +
+      `session=${s.session ? `at ${s.session.playerX},${s.session.playerY}` : "none"} ` +
+      `modal=${s.modal ? "up" : "none"} busy=${s.busy})`);
   }
 
   async function start() {
@@ -173,8 +207,14 @@ function driver(page, name) {
 }
 
 const browser = await chromium.launch({ headless: !!process.env.ROG_HEADLESS });
-const A = driver(await (await browser.newContext()).newPage(), NAME_A);
-const B = driver(await (await browser.newContext()).newPage(), NAME_B);
+const ctxOpts = VIDEO_DIR
+  ? { recordVideo: { dir: VIDEO_DIR, size: { width: 1280, height: 720 } },
+      viewport: { width: 1280, height: 720 } }
+  : {};
+const ctxA = await browser.newContext(ctxOpts);
+const ctxB = await browser.newContext(ctxOpts);
+const A = driver(await ctxA.newPage(), NAME_A);
+const B = driver(await ctxB.newPage(), NAME_B);
 wireDiagnostics(A.page, NAME_A);
 wireDiagnostics(B.page, NAME_B);
 for (const d of [A, B]) {
@@ -388,6 +428,10 @@ try {
     console.log(`   ${d.name}: ${p.gold} gold, ${p.xp} xp, hp ${p.hp}/${p.max_hp}, at (${p.segment.x}, ${p.segment.y})`);
     if (p.active_visit) fail(`${d.name} still has an active visit`);
   }
+  if (ONLY_DUEL) {
+    console.log("ROG_ONLY_DUEL=1: stopping after the duel.");
+  } else {
+
   // ---------------------------------------------------------------- stall
   // The other half of the checklist item: a duellist who stops responding.
   // Co-op answers this with "continue alone"; a duel does not, because an
@@ -522,9 +566,18 @@ try {
   if (pa.active_visit) fail(`${A.name} is still stuck in a visit after the stall`);
   else ok(`${A.name} is free again, at (${pa.segment.x}, ${pa.segment.y})`);
 
+  }   // end of the stall scenario
 } catch (e) {
   fail(`exception: ${e.message}`);
 } finally {
+  // Videos are only written out when the CONTEXT closes, not the browser.
+  if (VIDEO_DIR) {
+    for (const [c, n] of [[ctxA, NAME_A], [ctxB, NAME_B]]) {
+      const v = c.pages()[0]?.video();
+      await c.close();
+      if (v) console.log(`   video [${n}]: ${await v.path()}`);
+    }
+  }
   if (!process.env.ROG_KEEP) await browser.close();
 }
 
