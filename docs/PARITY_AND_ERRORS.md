@@ -26,7 +26,9 @@ checkpoint confirms, continue-alone and settle flow (`net/coop.ts`,
 
 Duels (backend `docs/SPEC_multiplayer_pvp.md`, Phase 4a) mirror the same
 way: the commit/reveal/apply round, the per-round reseed and the
-player-vs-player attack are pinned by five duel vectors in `npm test`,
+player-vs-player attack are pinned by duel vectors in `npm test`
+(Phase 5's spawn spacing and travel action included, plus two solo
+travel vectors),
 the two-client round is covered by `src/net/duel_test.ts` (including a
 refreshed client rebuilding a finished duel from the relay), and the
 settlement claim is exercised against a real chain by `npm run duel` and

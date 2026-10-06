@@ -116,7 +116,10 @@ the frontend built (`npx tsc` → `dist/`), the xayax venv at
   the host free again. It drives the real DOM because hosting a duel has no
   debug hook. Headed by default; env:
   `ROG_HEADLESS=1`, `ROG_URL`, `ROG_MAX_MIN` (default 12), `ROG_A` /
-  `ROG_B` to reuse existing characters (they need gold to stake).
+  `ROG_B` to reuse existing characters (they need gold to stake),
+  `ROG_VIDEO=<dir>` to record each player's browser to a `.webm` there,
+  `ROG_ONLY_DUEL=1` to stop after the fought-out duel and skip the stall
+  scenario.
 - `npm run duel:evil` — the adversarial duel suite (`duel_adversarial.mjs`):
   no browser, because a Playwright page runs honest code and cannot be made
   to lie. Both duellists are Node actors holding their own copy of the

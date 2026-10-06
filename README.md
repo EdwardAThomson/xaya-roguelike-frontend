@@ -49,7 +49,7 @@ browser can keep serving a stale `dist/` module graph after a rebuild.
 
 ### Standalone mode
 
-Open the page, click **Play** on the title screen, then press N to start a local dungeon session. No backend needed.
+Open the page, click **Play** on the title screen, then press N to start a local dungeon session. No backend needed. Shift + a movement key travels: up to eight tiles in one action, stopping early on a wall, an item, or a monster coming into view.
 
 ### Connected mode (devnet)
 
@@ -139,8 +139,11 @@ segment, so both players still have to be standing next to it first.
    read open until a message arrives. A key pressed outside the commit step is
    held and committed as soon as the next round opens, instead of being dropped
    and replaced by a wait; it counts for one round only, not as a standing order
-4. Bump into your opponent to attack. Duellists spawn on the gate mouth, so
-   walking onto a gate only posts a warning line; the **Leaving the duel**
+4. Bump into your opponent to attack. The host spawns on the gate mouth and
+   the challenger eight walking steps from it, so the duellists do not start in
+   contact; Shift + a movement key travels up to eight tiles in one action,
+   stopping once the opponent comes into view. Walking onto a gate only posts
+   a warning line; the **Leaving the duel**
    dialog opens from the gate key or the sidebar's leave control, and spells
    out the cost of the only route out: conceding means the opponent wins on the
    spot and takes the pot, and you take the ordinary death outcome with your
@@ -192,7 +195,7 @@ src/
     monsters.ts             12 monster templates scaled by depth
     items.ts                31 item definitions (weapons, armor, potions)
     overworld.ts            Segment graph layout (BFS from origin)
-    input.ts                Keyboard handler (WASD/arrows/hotkeys)
+    input.ts                Keyboard handler (WASD/arrows/hotkeys; Shift + move travels)
     rng.ts                  MT19937 (matches C++ std::mt19937)
     hash.ts                 SHA-256 (matches C++ HashSeed())
   render/
@@ -261,7 +264,7 @@ All game-critical algorithms are verified to produce identical output in TypeScr
 | MT19937 RNG | `game/rng.ts` | `std::mt19937` | output sequence |
 | Dungeon gen | `game/dungeon.ts` | `dungeon.cpp` | 3200/3200 tiles |
 | Co-op session + settlement | `game/session.ts`, `game/settle.ts` | `dungeongame.cpp`, `moveprocessor.cpp` | pinned 2-player vectors incl. absent partner and compact proof form (`npm test`) |
-| Duels | `game/session.ts`, `game/combat.ts`, `game/settle.ts` | `dungeongame.cpp`, `combat.cpp`, `moveprocessor.cpp` | pinned duel vectors: fought out, concession, stall, commitment preimage, settle hash (`npm test`) |
+| Duels | `game/session.ts`, `game/combat.ts`, `game/settle.ts` | `dungeongame.cpp`, `combat.cpp`, `moveprocessor.cpp` | pinned duel vectors: fought out, concession, stall, commitment preimage, settle hash, spawn spacing, travel (`npm test`) |
 
 This ensures the browser can generate dungeons and record action logs that the GSP will accept during on-chain verification.
 
