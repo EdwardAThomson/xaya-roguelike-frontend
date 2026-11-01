@@ -43,9 +43,9 @@ Flows covered (each an entry in `ui.mjs`, easy to extend):
 | T6  | modal tabs switch (Inventory/Players/Help), Players tab lists the player, `?`/`I`/`M` keys, help + world-map toggles |
 | T2a | hub inventory: full-HP potion guard shows its message |
 | T4a | discover a frontier segment (provisional); cooldown message on a too-soon second discovery |
-| T3  | in-dungeon: modal equip is read-only, drink a potion from the modal raises HP |
 | T5  | pick up loot in a run (real `G` key), exit via a gate, loot persists into the bag; the survived run confirms the segment |
 | T2b | hub inventory: equip a bag item to its slot, then unequip |
+| T3  | in-dungeon: mid-run equip of banked bag gear from the modal is local and immediate, drink a potion from the modal raises HP |
 | T4b | free transit hub ↔ confirmed segment, landing on the other side of the gate, and back to the hub |
 | T7  | die in a dungeon → respawn at the hub with reduced HP |
 | T8  | a provisional segment shows on the map, then disappears when it is pruned (the discoverer forfeits the run that would have confirmed it) without a reload, and the rest of the map survives |
