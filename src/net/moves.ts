@@ -142,10 +142,11 @@ export class MoveClient {
    */
   async visit(name: string, dir: string, settlement?: Settlement,
               duel?: { stake: number; minStake?: number;
-                       stakeItems?: number[] }): Promise<void> {
+                       stakeItems?: number[]; fog?: boolean }): Promise<void> {
     const op: {
       dir: string; settlement?: Settlement; mode?: string;
       stake?: number; min_stake?: number; stake_items?: number[];
+      fog?: boolean;
     } = { dir };
     if (settlement) op.settlement = settlement;
     // Absent `mode` is a co-op run, exactly as before duels existed; the
@@ -165,6 +166,9 @@ export class MoveClient {
       if (duel.stakeItems && duel.stakeItems.length > 0) {
         op.stake_items = duel.stakeItems;
       }
+      // A fog duel (backend SPEC_psi_fog_duels.md).  Sent only when asked
+      // for, so every other duel's move is byte-identical to before.
+      if (duel.fog) op.fog = true;
     }
     await this.transport.submitMove(name, { v: op });
     await this.transport.mine();

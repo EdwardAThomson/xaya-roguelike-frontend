@@ -32,6 +32,13 @@ export function drawDungeonMap(
   canvasH: number,
   /** Which participant is "you" (0 outside co-op). */
   meIndex: number = 0,
+  /**
+   * Fog duel, hidden stretch: where "you" really stand, which is ahead of
+   * the session, and a flag that the other participants' positions in the
+   * session are only where they were last seen.
+   */
+  own: { x: number; y: number } | null = null,
+  othersLastSeen: boolean = false,
 ): void {
   ctx.fillStyle = "#0a0a0a";
   ctx.fillRect(0, 0, canvasW, canvasH);
@@ -149,7 +156,11 @@ export function drawDungeonMap(
   for (let i = 0; i < session.players.length; i++) {
     if (i === meIndex) continue;
     const q = session.players[i];
-    if (q.dead || q.exited || !fov.isVisible(q.x, q.y)) continue;
+    if (q.dead || q.exited) continue;
+    // Last seen is a memory, not a sighting: shown wherever it has been
+    // explored, and faded so it does not read as "there now".
+    if (othersLastSeen ? !fov.isExplored(q.x, q.y) : !fov.isVisible(q.x, q.y)) continue;
+    ctx.globalAlpha = othersLastSeen ? 0.35 : 1;
     const qx = offX + q.x * cell + cell / 2;
     const qy = offY + q.y * cell + cell / 2;
     // Red for a duel opponent: on a map at this scale a hostile figure
@@ -158,11 +169,12 @@ export function drawDungeonMap(
     ctx.beginPath();
     ctx.arc(qx, qy, Math.max(2.5, cell / 1.4), 0, Math.PI * 2);
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   // Player position (always drawn on top), ringed so which dot is YOU does
   // not rest on telling gold from teal at a few pixels across.
-  const meP = session.players[meIndex];
+  const meP = own ?? session.players[meIndex];
   const px = offX + meP.x * cell + cell / 2;
   const py = offY + meP.y * cell + cell / 2;
   const r = Math.max(2.5, cell / 1.4);
