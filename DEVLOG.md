@@ -1,5 +1,17 @@
 # Development Log
 
+## 2026-10-05
+
+Two small pieces around the minimal Phase 5 branch. The duel e2e run can now record itself: `ROG_VIDEO=<dir>` gives each player's browser context a video recording so a two-browser duel can be cut into a side-by-side clip, and `ROG_ONLY_DUEL=1` stops after the fought-out duel so the recording is the fight rather than two minutes of the stall scenario afterwards. Main was then merged into `phase5-minimal` so the branch is testable as it stands, and `CLIENT_RULES_VERSION` went to 2 in lockstep with the backend's `RULES_VERSION` 2, since this build implements both spawn spacing and travel and a client still claiming 1 would be refused by its own handshake against the new GSP.
+
+**Decisions & notes:** Recording is off by default because it is for making demos, not for testing, and it slows the run. Playwright only writes the video when the browser context closes (not the browser), so the teardown closes each context explicitly and prints the path.
+
+## 2026-10-02
+
+The client side of the backend's minimal Phase 5 engine changes, mirrored byte for byte. Duellists no longer start in contact: a duel keeps the entry anchor but places participant i on the first free floor tile, in a fixed breadth-first order, eight walking steps per index from it (solo, co-op and participant 0 are unchanged). To cover that gap there is a new `travel` action that walks up to eight tiles in one direction as a single action, stopping on a wall or occupied tile, on a ground item, or once a monster (or, in a duel, the opponent) comes within radius 8 with line of sight; it never attacks and draws no RNG. It is bound to Shift plus any movement key, wired through the solo, co-op and hub input paths, and encoded as canonical `travel dx dy` and compact `t<numpad digit>` in the settlement layer. The duel parity vectors were re-pinned to the backend's regenerated fixture, four new vectors (duel spawn, duel travel, travel, travel stopping on an item) were added, and the duel runtime tests now aim along a shortest floor path since the duellists start apart.
+
+**Decisions & notes:** Shift is checked before plain movement in the input handler because Shift turns "w" into "W", which plain movement ignores. The rules version was deliberately held back until the branch was ready to merge rather than bumped with the engine change.
+
 ## 2026-10-01
 
 The duel stake is one dialog now. Hosting was three in a row (gold, then the item picker, then the floor) and joining was two, which was more clicking than putting up a stake deserves. `showStakeModal` in `ui/modal.ts` replaces `showItemStakeModal` and the amount prompts it was chained to: a gold field with its presets, the stakeable bag rows as a grid of tiles (icon, item colour, stack badge, worth) that toggle on click, the running "gold + items = total", and for a host the floor field underneath. The floor used to need its own step only because it is measured against gold and items together; here it follows the total as the player picks, opening at "match me" for gold and half for items as before, until they touch it. The joiner's floor check, shortfall advice and bag-space warning are unchanged, but a joiner with an empty bag now sees the same dialog with the grid replaced by a note rather than a separate error. `tests/e2e/duel.mjs` fills the one screen instead of stepping through three.

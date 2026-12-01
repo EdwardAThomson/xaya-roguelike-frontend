@@ -28,6 +28,17 @@ const NAME_B = process.env.ROG_B || `duelB${STAMP}`;
 const OPPOSITE = { north: "south", south: "north", east: "west", west: "east" };
 const DIRS = { east: [1, 0], west: [-1, 0], north: [0, 1], south: [0, -1] };
 
+/**
+ * ROG_VIDEO=<dir> records each player's browser to a .webm in that
+ * directory. Off by default: recording is for making a demo, not for
+ * testing, and it slows the run down.
+ *
+ * ROG_ONLY_DUEL=1 stops after the fought-out duel, skipping the stall
+ * scenario, so a recording is the fight and not the housekeeping after it.
+ */
+const VIDEO_DIR = process.env.ROG_VIDEO || "";
+const ONLY_DUEL = process.env.ROG_ONLY_DUEL === "1";
+
 const findings = [];
 /** Set once the fight loop is reached; drives one actor's duel move. */
 let duelStep = null;
@@ -233,8 +244,14 @@ function driver(page, name) {
 }
 
 const browser = await chromium.launch({ headless: !!process.env.ROG_HEADLESS });
-const A = driver(await (await browser.newContext()).newPage(), NAME_A);
-const B = driver(await (await browser.newContext()).newPage(), NAME_B);
+const ctxOpts = VIDEO_DIR
+  ? { recordVideo: { dir: VIDEO_DIR, size: { width: 1280, height: 720 } },
+      viewport: { width: 1280, height: 720 } }
+  : {};
+const ctxA = await browser.newContext(ctxOpts);
+const ctxB = await browser.newContext(ctxOpts);
+const A = driver(await ctxA.newPage(), NAME_A);
+const B = driver(await ctxB.newPage(), NAME_B);
 wireDiagnostics(A.page, NAME_A);
 wireDiagnostics(B.page, NAME_B);
 for (const d of [A, B]) {
@@ -466,6 +483,10 @@ try {
     console.log(`   ${d.name}: ${p.gold} gold, ${p.xp} xp, hp ${p.hp}/${p.max_hp}, at (${p.segment.x}, ${p.segment.y})`);
     if (p.active_visit) fail(`${d.name} still has an active visit`);
   }
+  if (ONLY_DUEL) {
+    console.log("ROG_ONLY_DUEL=1: stopping after the duel.");
+  } else {
+
   // ---------------------------------------------------------------- stall
   // The other half of the checklist item: a duellist who stops responding.
   // Co-op answers this with "continue alone"; a duel does not, because an
@@ -610,9 +631,18 @@ try {
   if (pa.active_visit) fail(`${A.name} is still stuck in a visit after the stall`);
   else ok(`${A.name} is free again, at (${pa.segment.x}, ${pa.segment.y})`);
 
+  }   // end of the stall scenario
 } catch (e) {
   fail(`exception: ${e.message}`);
 } finally {
+  // Videos are only written out when the CONTEXT closes, not the browser.
+  if (VIDEO_DIR) {
+    for (const [c, n] of [[ctxA, NAME_A], [ctxB, NAME_B]]) {
+      const v = c.pages()[0]?.video();
+      await c.close();
+      if (v) console.log(`   video [${n}]: ${await v.path()}`);
+    }
+  }
   if (!process.env.ROG_KEEP) await browser.close();
 }
 
