@@ -259,8 +259,11 @@ let moves: MoveClient | null = null;
  * lockstep with RULES_VERSION there whenever anything the REPLAY depends on
  * changes: a draw, an action, a seed derivation, an encoding, the duel
  * commitment preimage.
+ *  2: minimal Phase 5.  Duel spawn spacing (participant i starts 8*i walking
+ *  steps in from its entry anchor) and the `travel` action (up to 8 tiles
+ *  in one action, compact code t<numpad>).
  */
-const CLIENT_RULES_VERSION = 1;
+const CLIENT_RULES_VERSION = 2;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
  *  2: asymmetric duel stakes (the host posts a floor, each side escrows its
  *  own amount, the pot is the sum, a void refunds each exactly what they

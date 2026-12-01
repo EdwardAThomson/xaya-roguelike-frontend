@@ -165,11 +165,24 @@ async function runScenario(seed: number): Promise<void> {
     throw new Error(`[duel-runtime] seed ${seed}: the commit tick never fired ` +
                     `(${choices} choices for ${roundsPlayed} rounds)`);
 
-  if (hashes[0] !== hashes[1])
+  // A duel still running when the clock stops the test (winner -1) keeps
+  // ticking through the quiet period, since the tick commits waits by
+  // itself, so stop() can catch one client a protocol entry ahead of the
+  // other: its own commit or reveal is in the relay and the other has not
+  // received it.  That is a cut, not a divergence.  What must hold is that
+  // the shorter log is a prefix of the longer one, with at most one
+  // in-flight entry per participant between them; state is compared only
+  // when both stopped at the same entry.
+  const common = Math.min(entries[0], entries[1]);
+  const prefixHashes = sessions.map(
+    s => settleLogHash(VISIT_ID, s.mergedLog.slice(0, common)));
+  if (prefixHashes[0] !== prefixHashes[1] || Math.abs(entries[0] - entries[1]) > 2)
     throw new Error(`[duel-runtime] seed ${seed}: clients diverged\n  ${hashes[0]}\n  ${hashes[1]}`);
+  if (entries[0] !== entries[1] && winners[0] !== -1)
+    throw new Error(`[duel-runtime] seed ${seed}: logs differ after the duel ended`);
   if (winners[0] !== winners[1])
     throw new Error(`[duel-runtime] seed ${seed}: winners disagree ${winners[0]} vs ${winners[1]}`);
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 2 && entries[0] === entries[1]; i++) {
     if (sessions[0].players[i].hp !== sessions[1].players[i].hp)
       throw new Error(`[duel-runtime] seed ${seed}: HP disagrees for p${i}`);
     if (sessions[0].players[i].pvpDamage !== sessions[1].players[i].pvpDamage)
@@ -179,11 +192,12 @@ async function runScenario(seed: number): Promise<void> {
   // The log both clients hold must replay to exactly the same place: this
   // is what the GSP will do at settlement, and the only thing that makes
   // the run bankable.
+  const longer = entries[0] >= entries[1] ? sessions[0] : sessions[1];
   const replay = DungeonSession.replayDuel(
-    "duel-runtime-" + seed, 3, setups(), VISIT_ID, sessions[0].mergedLog);
-  if (replay.mergedLog.length !== sessions[0].mergedLog.length)
+    "duel-runtime-" + seed, 3, setups(), VISIT_ID, longer.mergedLog);
+  if (replay.mergedLog.length !== longer.mergedLog.length)
     throw new Error(`[duel-runtime] seed ${seed}: replay stopped at ` +
-                    `${replay.mergedLog.length}/${sessions[0].mergedLog.length}`);
+                    `${replay.mergedLog.length}/${longer.mergedLog.length}`);
   if (replay.duelWinner !== winners[0])
     throw new Error(`[duel-runtime] seed ${seed}: replay winner ${replay.duelWinner}`);
   console.log(`[duel-runtime] seed ${seed}: replay agrees ✓ OK`);
@@ -196,6 +210,8 @@ async function runScenario(seed: number): Promise<void> {
   while (i < log.length) {
     const commits = countRun(log, i, "commit");
     const reveals = countRun(log, i + commits, "reveal");
+    // The test stops on the clock, so the last round may still be open.
+    if (i + commits + reveals === log.length) break;
     if (commits === 0 || reveals !== commits)
       throw new Error(`[duel-runtime] seed ${seed}: malformed round at entry ${i} ` +
                       `(${commits} commits, ${reveals} reveals)`);
