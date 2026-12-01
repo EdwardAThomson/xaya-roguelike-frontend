@@ -8,7 +8,7 @@ Browser-based frontend for the [Xaya Roguelike](https://github.com/EdwardAThomso
 
 *Delving a Depth-1 dungeon: fog-of-war exploration, monsters, ground loot, and a live combat log, with on-chain player stats settling on exit.*
 
-**Zero runtime dependencies** -- pure TypeScript compiled with `tsc`, no npm packages in production. All rendering is Canvas 2D with procedural sprites.
+Plain TypeScript compiled with `tsc` and loaded by the browser as ES modules, with no bundler. Three pinned runtime packages, used only by the fog-duel PSI module (`@noble/curves`, `@noble/hashes`, `libsodium-wrappers-sumo`), are copied into `dist/vendor/` by the build and resolved through an import map. All rendering is Canvas 2D with procedural sprites.
 
 ## Features
 
@@ -31,8 +31,8 @@ Browser-based frontend for the [Xaya Roguelike](https://github.com/EdwardAThomso
 # Install dev dependencies (TypeScript, plus Playwright for the e2e suite)
 npm install
 
-# Compile
-npx tsc
+# Compile, and copy the runtime packages into dist/vendor/
+npm run build
 
 # Compile and run the automated checks: the cross-language parity vectors
 # (pinned against the backend's tests, co-op and duel included) plus the

@@ -30,6 +30,7 @@ import { MoveClient, createMoveClient, Settlement } from "./net/moves.js";
 import { layoutSegments, SegmentNode, hitTestSegment } from "./game/overworld.js";
 import { drawOverworld, NODE_SIZE, CELL, PlayerMarker, OverworldView } from "./render/overworld.js";
 import { drawDungeonMap } from "./render/dungeonmap.js";
+import { initPsi } from "./psi/backend.js";
 import {
   DEFAULT_GSP_URL, DEFAULT_PROXY_URL, isHostedOrigin,
   ABANDON_WINDOW_BLOCKS, COOP_CHECKPOINT_ACTIONS, COOP_HEARTBEAT_MS,
@@ -169,6 +170,8 @@ let coopVisit: VisitInfo | null = null;
 let coopSyncInFlight = false;
 let coopSettling = false;
 let coopSettleError: string | null = null;
+/** Whether the fog duel was in a hidden stretch at the last redraw. */
+let fogWasHidden = false;
 /** Everything needed to rebuild the shared session at a checkpoint. */
 let coopSetup: { seed: string; depth: number; constraints: Gate[];
                  setups: PlayerSetup[]; names: string[]; me: number;
@@ -176,7 +179,10 @@ let coopSetup: { seed: string; depth: number; constraints: Gate[];
                      rebuilding after an abandonment has to use the same
                      engine, and a duel's needs the id for its
                      commitments. */
-                 duelVisitId: number | null } | null = null;
+                 duelVisitId: number | null;
+                 /** A fog duel: the rebuild must replay under the same
+                     hidden-round rules the run was played under. */
+                 fog: boolean } | null = null;
 /**
  * Solo continuation after abandoning a partner (spec section 11): the run
  * was rebuilt at the partner's last checkpoint (`from` actions), the
@@ -192,7 +198,20 @@ let coopCheckpointTimer: ReturnType<typeof setInterval> | null = null;
 
 /** The local player's participant state (participant 0 outside co-op). */
 function me(): PlayerState {
-  return session!.players[coop ? coop.me : coopSolo ? coopSolo.me : 0];
+  const p = session!.players[coop ? coop.me : coopSolo ? coopSolo.me : 0];
+  // In a fog duel's hidden stretch the session stands still at the last
+  // opening while this player walks on (net/fog.ts).  Everything that asks
+  // where "I" am, the camera, the field of view, the gate check, wants the
+  // real tile, so hand back the same player standing there.
+  const own = hiddenOwnPosition();
+  if (own && (own.x !== p.x || own.y !== p.y)) return { ...p, x: own.x, y: own.y };
+  return p;
+}
+
+/** Where this player really stands during a hidden stretch, else null. */
+function hiddenOwnPosition(): { x: number; y: number } | null {
+  if (!coop || !session || !session.isFog() || !coop.inHiddenStretch) return null;
+  return coop.ownPosition;
 }
 
 // Overworld mode state.
@@ -264,8 +283,13 @@ let moves: MoveClient | null = null;
  *  no longer start in contact, and `travel` walks up to eight tiles in one
  *  direction as a single action (canonical "travel dx dy", compact
  *  "t<numpad digit>"). Both move the pinned duel parity vectors.
+ *  3: fog duels (backend SPEC_psi_fog_duels.md). The engine replays a
+ *  visit carrying `fog` with a clean arena, an out-of-sight spawn and
+ *  hidden rounds, pinned by the PARITY-FOG lines. Nothing changes for a
+ *  visit without the flag. Hidden rounds are played by the runner's
+ *  FogStretch (net/fog.ts) over the PSI module (psi/).
  */
-const CLIENT_RULES_VERSION = 2;
+const CLIENT_RULES_VERSION = 3;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
  *  2: asymmetric duel stakes (the host posts a floor, each side escrows its
  *  own amount, the pot is the sum, a void refunds each exactly what they
@@ -1425,8 +1449,18 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   // getting it from the visit row rather than from anything local is what
   // keeps both clients (and the GSP's replay) on the same engine.
   const isDuel = v.mode === "duel";
+  // And a fog duel must build a FOG session, for the same reason: the flag
+  // is committed on the visit row, never chosen by either client.
+  const isFog = isDuel && v.fog === true;
+  if (isFog) {
+    // The one asynchronous step of the PSI module: load its fast backend
+    // before the first exchange.  If that fails the module still works on
+    // its slow fallback, which is a worse duel but a correct one.
+    try { await initPsi(); }
+    catch (e) { console.warn("PSI backend failed to load; using the fallback", e); }
+  }
   const s = isDuel
-    ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints)
+    ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog)
     : DungeonSession.createMulti(segInfo.seed, segInfo.depth, setups, constraints);
   session = s;
   channelSession = true;
@@ -1436,7 +1470,8 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   coopSettleError = null;
   coopSolo = null;
   coopSetup = { seed: segInfo.seed, depth: segInfo.depth, constraints, setups, names,
-                me: meIdx, duelVisitId: isDuel ? v.id : null };
+                me: meIdx, duelVisitId: isDuel ? v.id : null, fog: isFog };
+  fogWasHidden = false;
   coopCheckpointN = -1;
   coopCheckpointAt = 0;
   reconnectPromptShown = false;
@@ -1451,6 +1486,8 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   });
 
   fov = new FovMap();
+  // In a fog duel what you see IS the rule the duel is played under.
+  if (isFog) fov.sight = (x1, y1, x2, y2) => s.sees(x1, y1, x2, y2);
   currentFogKey = "seg:" + segInfo.seed;
   fov.explored = persistentExplored("seg:" + segInfo.seed);
   const m = me();
@@ -1458,7 +1495,9 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   camera.centerOn(m.x, m.y);
 
   const partners = names.filter(n => n !== myName).join(", ");
-  s.addMessage(isDuel
+  s.addMessage(isFog
+    ? `Fog duel with ${partners} at ${segName(v.segment)}. You cannot see each other until one of you comes into view; until then neither of you learns where the other is.`
+    : isDuel
     ? `Duel with ${partners} at ${segName(v.segment)}. Each round you both choose in secret, then both moves resolve.`
     : `Co-op run with ${partners} at ${segName(v.segment)}. Rounds: one action each, then the monsters move.`,
     "info");
@@ -1502,6 +1541,14 @@ function maybeCheckpoint(force: boolean): void {
 /** Runner callback: the shared state changed (own or partner action, relay error). */
 function coopOnChange(): void {
   if (!coop || !session || !fov) return;
+  // Say when the fog closes in or lifts: the board does not otherwise show
+  // why the opponent vanished or reappeared.
+  if (session.isFog() && !session.gameOver) {
+    const hidden = coop.inHiddenStretch;
+    if (hidden && !fogWasHidden)
+      session.addMessage("You have lost sight of each other.", "info");
+    fogWasHidden = hidden;
+  }
   const m = me();
   fov.update(m.x, m.y, session.dungeon);
   camera.centerOn(m.x, m.y);
@@ -1605,7 +1652,7 @@ function continueAlone(): void {
   const s = coopSetup.duelVisitId !== null
     ? DungeonSession.replayDuel(
         coopSetup.seed, coopSetup.depth, coopSetup.setups, coopSetup.duelVisitId,
-        prefix, coopSetup.constraints)
+        prefix, coopSetup.constraints, coopSetup.fog)
     : DungeonSession.replayMulti(
         coopSetup.seed, coopSetup.depth, coopSetup.setups, prefix, coopSetup.constraints);
   for (let i = 0; i < coopSetup.names.length; i++)
@@ -2150,12 +2197,17 @@ function showDuelStakeModal(dir: string, armFor?: SegmentRef): void {
             `can accept without stripping their own gear.`
           : ""),
     },
+    toggle: {
+      label: "Fog of war",
+      hint: "Neither of you sees the other until one comes into view. The " +
+            "arena has no monsters or loot: it is a hunt, then a fight.",
+    },
     confirmLabel: "Open the duel",
     cancelLabel: "Never mind",
-    onConfirm: ({ gold: stake, rowids: stakeItems, minStake }) => {
+    onConfirm: ({ gold: stake, rowids: stakeItems, minStake, toggled: fog }) => {
       if (armFor) armIntent({ kind: "duel", dir, seg: armFor, stake, minStake,
-                              stakeItems, from: connState!.player!.segment });
-      else void doCoopHost(dir, stake, minStake, stakeItems);
+                              stakeItems, fog, from: connState!.player!.segment });
+      else void doCoopHost(dir, stake, minStake, stakeItems, fog);
     },
   });
 }
@@ -2196,7 +2248,8 @@ function inCoopVisitNow(): boolean {
 
 async function doCoopHost(dir: string, duelStake?: number,
                           duelMinStake?: number,
-                          duelStakeItems?: number[]): Promise<void> {
+                          duelStakeItems?: number[],
+                          duelFog?: boolean): Promise<void> {
   if (busy || !moves || !connState?.playerName) return;
   if (rulesMismatch) { showErrorModal("Client out of date", rulesMismatch); return; }
   const p = connState.player;
@@ -2226,7 +2279,7 @@ async function doCoopHost(dir: string, duelStake?: number,
                       duelStake === undefined
                         ? undefined
                         : { stake: duelStake, minStake: duelMinStake,
-                            stakeItems: duelStakeItems });
+                            stakeItems: duelStakeItems, fog: duelFog });
     const outcome = await waitForMove(connection, ({ player }) =>
       !!player?.active_visit && sameSeg(player.active_visit.segment, target));
     if (outcome === "applied") {
@@ -3379,7 +3432,8 @@ function render(): void {
     if (mapTab === "dungeon") {
       drawDungeonMap(ctx, channelSession ? session : null,
         channelSession ? fov : null, canvas.width, canvas.height,
-        coop ? coop.me : 0);
+        coop ? coop.me : 0, channelSession ? hiddenOwnPosition() : null,
+        channelSession && hiddenOwnPosition() !== null);
     } else {
       renderOverworld();
     }
@@ -3476,8 +3530,14 @@ function renderDungeon(): void {
     for (let i = 0; i < session.players.length; i++) {
       if (i === coop.me) continue;
       const q = session.players[i];
-      if (q.dead || q.exited || !fov.isVisible(q.x, q.y)) continue;
+      if (q.dead || q.exited) continue;
+      // In a hidden stretch the session only knows where the opponent was
+      // last seen.  Draw that as a faded memory, never as a sighting.
+      const lastSeen = hiddenOwnPosition() !== null;
+      if (lastSeen ? !fov.isExplored(q.x, q.y) : !fov.isVisible(q.x, q.y)) continue;
+      ctx.globalAlpha = lastSeen ? 0.35 : 1;
       drawPartner(ctx, camera, q.x, q.y, session.isDuel());
+      ctx.globalAlpha = 1;
     }
   }
   drawPlayer(ctx, camera, me().x, me().y);
@@ -4278,6 +4338,8 @@ interface ArmedIntent {
   minStake?: number;
   /** Duel only: bag rowids to escrow alongside the gold. */
   stakeItems?: number[];
+  /** Duel host only: open it as a fog duel. */
+  fog?: boolean;
   who?: string;
 }
 let armedIntent: ArmedIntent | null = null;
@@ -4344,7 +4406,7 @@ function fireArmedIntent(dir: string): boolean {
   if (a.kind === "join" && a.visitId !== undefined)
     void doCoopJoin(a.visitId, dir, a.stake, a.stakeItems);
   else if (a.kind === "duel")
-    void doCoopHost(dir, a.stake ?? 0, a.minStake, a.stakeItems);
+    void doCoopHost(dir, a.stake ?? 0, a.minStake, a.stakeItems, a.fog);
   else void doCoopHost(dir);
   updateSidebar();
   return true;
@@ -5196,6 +5258,9 @@ function duelOutcomeLine(): string {
     let turnLine: string;
     if (session.gameOver) turnLine = duel ? duelOutcomeLine() : "Run over.";
     else if (me().dead || me().exited) turnLine = "Spectating until the run ends.";
+    else if (duel && coop.fogProblem !== null)
+      turnLine = `This duel has stopped: ${coop.fogProblem}. ` +
+                 `It can only end by the timeout now.`;
     else if (duel) {
       // A duel round asks for one choice and then runs itself, so the
       // phase is what the player needs to see -- "your move" would be a
@@ -5206,6 +5271,10 @@ function duelOutcomeLine(): string {
         case "revealing": turnLine = "Revealing..."; break;
         default: turnLine = "";
       }
+      if (session.isFog())
+        turnLine += coop.inHiddenStretch
+          ? " Out of sight: neither of you knows where the other is."
+          : " In sight.";
     }
     else if (coop.hasPendingOwn && coop.transportError)
       turnLine = "Your action could not be sent; the run is stuck until the relay accepts it.";
@@ -5443,6 +5512,13 @@ if (typeof location !== "undefined"
         settling: coopSettling,
         settleError: coopSettleError,
         transportError: coop.transportError,
+        // Fog duels: `players` above is the SESSION's view, which stands
+        // still during a hidden stretch; `own` is where this player is.
+        fog: coop.session.isFog(),
+        hidden: coop.inHiddenStretch,
+        own: coop.ownPosition,
+        choicePending: coop.myChoicePending,
+        fogProblem: coop.fogProblem,
       } : null,
       coopVisit,
       coopSolo,

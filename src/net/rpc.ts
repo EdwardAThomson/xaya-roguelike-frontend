@@ -130,6 +130,12 @@ export interface VisitSummary {
    * visit with nothing staked.
    */
   mode?: string;
+  /**
+   * A fog duel (backend SPEC_psi_fog_duels.md section 2): replayed under
+   * the hidden-round rules.  Absent on an older GSP, which reads as an
+   * open duel.
+   */
+  fog?: boolean;
   stake?: number;
   /** The least a challenger may put up; the host's own stake when unset. */
   min_stake?: number;
@@ -157,6 +163,12 @@ export interface VisitInfo {
    * Optional because an older GSP does not send them.
    */
   mode?: string;
+  /**
+   * A fog duel (backend SPEC_psi_fog_duels.md section 2): replayed under
+   * the hidden-round rules.  Absent on an older GSP, which reads as an
+   * open duel.
+   */
+  fog?: boolean;
   stake?: number;
   /** The least a challenger may put up; the host's own stake when unset. */
   min_stake?: number;

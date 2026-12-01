@@ -71,6 +71,18 @@
       </div>
     </div>
   </div>
+  <!-- The PSI module (fog duels) is the only code with package imports.
+       `npm run build` copies those packages into dist/vendor/. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@noble/curves/": "./dist/vendor/@noble/curves/",
+      "@noble/hashes/": "./dist/vendor/@noble/hashes/",
+      "libsodium-wrappers-sumo": "./dist/vendor/libsodium/libsodium-wrappers.mjs",
+      "libsodium-sumo": "./dist/vendor/libsodium/libsodium-sumo.mjs"
+    }
+  }
+  </script>
   <script type="module" src="dist/main.js"></script>
 </body>
 </html>

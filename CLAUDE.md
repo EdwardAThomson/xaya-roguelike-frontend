@@ -5,9 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm install            # installs TypeScript, the only dependency (dev-only)
-npx tsc                # compile src/ → dist/ (strict mode; treat warnings as build failures)
-npx tsc --watch        # recompile on change during development
+npm install            # TypeScript and Playwright (dev), plus three pinned runtime packages for the PSI module
+npm run build          # tsc (src/ → dist/, strict; treat warnings as build failures), then tools/vendor.mjs copies the runtime packages into dist/vendor/
+npx tsc --watch        # recompile on change during development (run `npm run build` once first so dist/vendor/ exists)
 python3 -m http.server 8000   # serve the app; open http://localhost:8000
 ```
 
@@ -46,8 +46,13 @@ The parity-critical files — do not change behavior without verifying against t
 
 ## Architecture
 
-Zero runtime dependencies: plain TypeScript compiled by `tsc` to native ES2020
-modules that the browser loads directly from `dist/`. Because of this, **all
+Plain TypeScript compiled by `tsc` to native ES2020
+modules that the browser loads directly from `dist/`, with no bundler. The
+only package imports are in `src/psi/` (fog duels): `@noble/curves`,
+`@noble/hashes` and `libsodium-wrappers-sumo`, pinned exactly, copied into
+`dist/vendor/` by `npm run build` and resolved by the import map in
+`index.html`. A page served after plain `tsc` on a fresh checkout will not
+load, because that map would point at nothing. Because of this, **all
 imports must use `.js` extensions** (e.g. `import { MT19937 } from "./rng.js"`)
 even though the sources are `.ts`.
 

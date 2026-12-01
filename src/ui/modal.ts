@@ -383,9 +383,12 @@ export interface StakeModalOptions {
   shortfall?: (short: number) => string;
   /** Shown in place of the grid when there are no rows. */
   emptyNote?: string;
+  /** An optional yes/no choice shown above the buttons, off by default. */
+  toggle?: { label: string; hint?: string };
   confirmLabel?: string;
   cancelLabel?: string;
-  onConfirm: (stake: { gold: number; rowids: number[]; minStake: number }) => void;
+  onConfirm: (stake: { gold: number; rowids: number[]; minStake: number;
+                       toggled: boolean }) => void;
   onCancel?: () => void;
 }
 
@@ -464,6 +467,13 @@ export function showStakeModal(opts: StakeModalOptions): void {
         </label>
         <div class="modal-floor-hint"></div>
       </div>` : ""}
+      ${opts.toggle ? `
+      <label class="modal-toggle">
+        <input class="modal-toggle-input" type="checkbox">
+        <span>${escapeHtml(opts.toggle.label)}</span>
+      </label>
+      ${opts.toggle.hint
+        ? `<div class="modal-floor-hint">${escapeHtml(opts.toggle.hint)}</div>` : ""}` : ""}
       <div class="modal-stake-warning modal-amount-error" hidden></div>
       <div class="modal-actions">
         <button class="modal-cancel">${escapeHtml(opts.cancelLabel ?? "Cancel")}</button>
@@ -554,9 +564,11 @@ export function showStakeModal(opts: StakeModalOptions): void {
     const total = gold + itemWorth();
     const minStake = ff && floorEl && total > 0
       ? (whole(floorEl, 0, total) ?? 0) : 0;
+    const toggled = !!root.querySelector<HTMLInputElement>(
+      ".modal-toggle-input")?.checked;
     root.remove();
     document.removeEventListener("keydown", onKey);
-    if (accept) opts.onConfirm({ gold, rowids: [...picked], minStake });
+    if (accept) opts.onConfirm({ gold, rowids: [...picked], minStake, toggled });
     else opts.onCancel?.();
   };
 

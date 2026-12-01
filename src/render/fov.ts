@@ -19,6 +19,15 @@ export class FovMap {
   /** All tiles ever seen. */
   explored: Set<number> = new Set();
 
+  /**
+   * When set, visibility is exactly this predicate over the tiles within
+   * the radius, and the ray caster below is not used.  A fog duel sets it
+   * to the engine's symmetric `sees`, so that what the screen shows is
+   * precisely what the protocol reveals: the ray caster is floating point
+   * and close to, but not the same as, the rule the duel is played under.
+   */
+  sight: ((x1: number, y1: number, x2: number, y2: number) => boolean) | null = null;
+
   private static key(x: number, y: number): number {
     return y * WIDTH + x;
   }
@@ -29,6 +38,13 @@ export class FovMap {
 
     // The player's tile is always visible.
     this.markVisible(px, py);
+
+    if (this.sight) {
+      for (let y = Math.max(0, py - FOV_RADIUS); y <= Math.min(HEIGHT - 1, py + FOV_RADIUS); y++)
+        for (let x = Math.max(0, px - FOV_RADIUS); x <= Math.min(WIDTH - 1, px + FOV_RADIUS); x++)
+          if (this.sight(px, py, x, y)) this.markVisible(x, y);
+      return;
+    }
 
     // Cast rays in all directions.
     for (let angle = 0; angle < 360; angle += 1) {

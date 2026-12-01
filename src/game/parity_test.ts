@@ -10,7 +10,7 @@
  *
  * Run:  npx tsc && node dist/game/parity_test.js
  */
-import { hashSeedSync } from "./hash.js";
+import { hashSeedSync, sha256Hex } from "./hash.js";
 import { Dungeon, Gate, Tile, WIDTH, HEIGHT } from "./dungeon.js";
 import { DungeonSession, GameAction, EntryInvItem, PlayerSetup,
          LoggedAction, duelCommitHash, duelCommitPreimage } from "./session.js";
@@ -1000,6 +1000,404 @@ export function runTravelVectors(): boolean {
   return ok;
 }
 
+/* ============================================================
+ * Fog duel vectors (SPEC_psi_fog_duels.md section 10).  The C++ twin is
+ * tests/fog_parity_tests.cpp in the backend repo; every PARITY-FOG line
+ * below must match its printed line byte for byte.  Same fixture
+ * duellists, seed, depth and visit as the 4a duel vectors.
+ * ============================================================ */
+
+const FOG = true;
+
+function fogFixtureDuel(): DungeonSession {
+  return DungeonSession.createDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID, [], FOG);
+}
+
+/** Every tile a player can stand on (floor or gate) that (fx, fy) sees, in
+    row-major order, as "x,y;" entries.  Mirrors SightSet. */
+function sightSet(s: DungeonSession, fx: number, fy: number): [string, number] {
+  let out = "";
+  let count = 0;
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      if (s.dungeon.getTile(x, y) === Tile.Wall) continue;
+      if (!s.sees(fx, fy, x, y)) continue;
+      out += `${x},${y};`;
+      count++;
+    }
+  return [out, count];
+}
+
+/** A snapshot of the MT19937 state that does not advance it: the twin of
+    the C++ SerializeRng, read through the private fields because the
+    engine has no reason to expose them. */
+function rngState(s: DungeonSession): string {
+  const r = s.rng as unknown as { mt: Uint32Array; index: number };
+  return Array.from(r.mt).join(",") + "|" + r.index;
+}
+
+/* The scripted fog duel (see FOG_FIXTURE_ROUNDS in the C++ twin for the
+   story).  Salts are SHA-256("fog-parity:<round>:<participant>") truncated
+   to 32 hex. */
+const FOG_FIXTURE_ROUNDS: string[] = [
+  "wait,60687f3fc569c4fda2092d00a7fb7f41|travel -1 0,f12b1d66cb9bf34fb75f4c97e68b514a",
+  "move 0 -1,cbf94ea7ae62fd01e876dec5d1d35f7c|travel 1 0,ff43e304bd8eefc7cc4c775159cdd5d1",
+  "move 0 -1,2ce499d2172472362f68d54f988b65ba|travel 0 -1,224d2faeaea460d967420f128881ff59",
+  "move -1 0,b3ee1bbc525dfde00755e87921155526|move 1 0,c90fe47f99e695ef3db249460488a0a6",
+  "unequip 2,f0996bd5e03a0ec95f7c02c058c4c55f|move 1 0,17e76c58894d27585e035a0e2ebe841e",
+  "pickup,0aefe053113e86edaef064e56ace1e93|move 1 0,ed0459a60823aae1002d76f6606acc00",
+  "equip 2 body,3ffa5d632165e934eb9080dfc3b4452e|move 1 0,0404659435ffb238e532a2ff39e82b1f",
+  "move 1 -1,ae9696ff44d2ee4ba61c3319e593f5dc|move 1 1,c27eec01a89c4be6eed8319f997f7484",
+  "move 0 1,9cfabd878073ce00128f10355d90fa7a|travel -1 0,b722d3f5386084564a43e52196b481cb",
+  "travel 0 -1,761c5808467b0d32b1e594f9c26d4415|move -1 0,88891f6034c11634778592537c00a03e",
+  "wait,2075da0605ee90c5504bce22d9da4f10|travel 1 0,82521392716138ac78d21435eb4290f2",
+  "move -1 0,3d57ff3f910afed944da6cbb4ed5b1db|move 1 0,b051cabf6a83acbb80985072c87615cd",
+  "move -1 0,bec7333a289697b5ca0c1994a8e52363|move 1 0,cf1254da6dc119dfd22961a93048ba2b",
+  "move -1 0,1b2b51fc3615a8173abc3874775b35dd|move 1 0,e07faaea58bbcf39e72b1b03ab22217d",
+  "move -1 0,121778dbe11befbdb9d8dfc49a19d1ac|move 1 0,394a59e4a753eeebf4be5ce6d5ba0459",
+  "move -1 0,5688c28d6c649cbc45396e5885502102|move 1 0,2fa98054bc9161989161a7cd6d72b095",
+  "move -1 0,69fc76e64caa79d1c5f4ed62a1641186|move 1 0,b954340c74325c18e2afb4a5ab40fd99",
+  "move -1 0,d6389b97e250ce71fd2ba5659802def8|move 1 0,96bffabf17b9cc71e836339b669704e6",
+  "move -1 0,bce1571a3a476fc8eb58f123eb4bd9ec|move 1 0,7bac687bfb14b63902947ac887661aa5",
+  "move -1 0,e403d41ca0574c217b4dd4f76e38579c|move 1 0,1e739ab8992d247706a3f173726deeea",
+  "move -1 0,a19e76d2d6a845f4dcd05dcbb42d6be7|move 1 0,0d7b23cc039d9eb52d55bd8e70064e00",
+  "move -1 0,e1a495b7d5ead680cfc68683bc480893|move 1 0,bf60644312a1fef9adfa64e5a935c27e",
+  "move -1 0,d67aa00191d6e112bb4bef7f46135539|move 1 0,913ddd3284bcfcdcaefb1f7652e1c2f3",
+  "move -1 0,aa6c4f42d35d349259981af6d5bd29e7|move 1 0,d675b5648616768d123adbcb095439c1",
+  "move -1 0,a226346321e2d268130cd608c02ffe51|move 1 0,e1aabafd7aa07be577a8f972b999e132",
+];
+
+/** Hidden rounds before the first contact. */
+const FOG_FIRST_OPENING_ROUNDS = 8;
+
+/** Parses one canonical action body through the fixture row parser. */
+function fogAction(body: string): GameAction {
+  return parseDuelRound(body + ",x")[0].action;
+}
+
+export function runFogSeesVector(): boolean {
+  const s = fogFixtureDuel();
+  const tiles: [number, number][] = [
+    [56, 38], [51, 34], [56, 34], [42, 3], [73, 13], [0, 4],
+  ];
+  let line = "PARITY-FOG-SEES";
+  let all = "";
+  for (const [x, y] of tiles) {
+    const [set, count] = sightSet(s, x, y);
+    all += set + "|";
+    line += ` ${x},${y}=${count}`;
+  }
+  line += ` hash=${sha256Hex(all)}`;
+  console.log(line);
+  let ok = line ===
+    "PARITY-FOG-SEES 56,38=8 51,34=17 56,34=24 42,3=34 73,13=42 0,4=13" +
+    " hash=28b99e5fd2541a8a0fd0e1e1bd1279aa6e828c0479f128b7d25096122d4c1444";
+
+  // Symmetric, bounded, reflexive and adjacent-inclusive over every pair of
+  // non-wall tiles (SeesIsSymmetricAndBounded).
+  const open: [number, number][] = [];
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++)
+      if (s.dungeon.getTile(x, y) !== Tile.Wall) open.push([x, y]);
+  let pairs = 0;
+  let bad = "";
+  for (const [x1, y1] of open) {
+    if (!s.sees(x1, y1, x1, y1)) { bad = `self ${x1},${y1}`; break; }
+    for (const [x2, y2] of open) {
+      const v = s.sees(x1, y1, x2, y2);
+      const dx = x2 - x1, dy = y2 - y1;
+      if (v !== s.sees(x2, y2, x1, y1)
+          || (v && dx * dx + dy * dy > 64)
+          || (!v && dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1)) {
+        bad = `${x1},${y1} vs ${x2},${y2}`;
+        break;
+      }
+      if (v) pairs++;
+    }
+    if (bad) break;
+  }
+  if (bad || pairs === 0) {
+    console.log(`[fog-sees] ✗ FAIL sight property at ${bad}`);
+    ok = false;
+  }
+
+  // Clean arena and hidden start; the same duel without the flag is
+  // exactly the 4a one (CleanArenaAndHiddenStart).
+  const plain = DungeonSession.createDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID);
+  if (!s.isFog() || s.monsters.length !== 0 || s.groundItems.length !== 0
+      || !s.isRoundHidden() || plain.isFog() || plain.isRoundHidden()
+      || plain.monsters.length !== 13) {
+    console.log("[fog-sees] ✗ FAIL clean arena / hidden start");
+    ok = false;
+  }
+
+  console.log(`[fog-sees] ${ok ? "✓ OK" : "✗ FAIL: C++/TS sight diverged"}`);
+  return ok;
+}
+
+export function runFogSpawnVector(): boolean {
+  const setups = duelFixtureSetups();
+  let ok = true;
+
+  // The property over many dungeons (SpawnVector): participant 0 never
+  // moves, and the fog rule only ever moves a spawn that was in sight.
+  let differ = 0;
+  let firstDiffer = "";
+  for (let n = 0; n < 200 && ok; n++) {
+    const seed = `fog-spawn-${n}`;
+    for (const dir of ["north", "south", "east", "west"]) {
+      setups[0].entryDir = dir;
+      setups[1].entryDir = dir;
+      const plain = DungeonSession.createDuel(seed, 3, setups, 1);
+      const fog = DungeonSession.createDuel(seed, 3, setups, 1, [], FOG);
+      const p0 = plain.players, f0 = fog.players;
+      const plainSeen = plain.sees(p0[0].x, p0[0].y, p0[1].x, p0[1].y);
+      const moved = f0[1].x !== p0[1].x || f0[1].y !== p0[1].y;
+      if (f0[0].x !== p0[0].x || f0[0].y !== p0[0].y
+          || (moved && !plainSeen)
+          || ((moved || !plainSeen) && !fog.isRoundHidden())) {
+        console.log(`[fog-spawn] ✗ FAIL property at ${seed} ${dir}`);
+        ok = false;
+        break;
+      }
+      if (moved) {
+        differ++;
+        if (firstDiffer === "") firstDiffer = `${seed}:${dir}`;
+      }
+    }
+  }
+  if (differ === 0) ok = false;
+
+  const fixture = fogFixtureDuel();
+  setups[0].entryDir = "east";
+  setups[1].entryDir = "east";
+  const walked = DungeonSession.createDuel("fog-spawn-0", 3, setups, 1, [], FOG);
+  const plain = DungeonSession.createDuel("fog-spawn-0", 3, setups, 1);
+  const fp = fixture.players, wp = walked.players, pp = plain.players;
+  const line =
+    `PARITY-FOG-SPAWN fixture p0[${fp[0].x},${fp[0].y}] p1[${fp[1].x},${fp[1].y}]` +
+    ` hidden=${fixture.isRoundHidden() ? 1 : 0}` +
+    ` walked p0[${wp[0].x},${wp[0].y}] plain1[${pp[1].x},${pp[1].y}]` +
+    ` p1[${wp[1].x},${wp[1].y}] hidden=${walked.isRoundHidden() ? 1 : 0}`;
+  console.log(`${line} (first differing: ${firstDiffer}, ${differ} of 800)`);
+  if (line !== "PARITY-FOG-SPAWN fixture p0[56,38] p1[51,34] hidden=1 walked" +
+                " p0[78,2] plain1[78,10] p1[78,11] hidden=1")
+    ok = false;
+  console.log(`[fog-spawn] ${ok ? "✓ OK" : "✗ FAIL: C++/TS fog spawn diverged"}`);
+  return ok;
+}
+
+export function runFogWalkVector(): boolean {
+  const s = fogFixtureDuel();
+  const cases: [number, string][] = [
+    [1, "travel -1 0"],   // a full eight tiles down the corridor
+    [1, "travel 0 -1"],   // first step is a wall: holds still
+    [0, "travel 0 -1"],   // stops at the corridor's far wall
+    [0, "move 0 -1"],     // one tile, then holds
+    [0, "wait"],
+    [1, "travel 1 1"],
+  ];
+  let ok = true;
+  let line = "PARITY-FOG-WALK";
+  for (const [actor, body] of cases) {
+    const walk = s.hiddenWalk(actor, fogAction(body));
+    if (walk.length !== 8) ok = false;
+    line += ` ${actor}:` + walk.map(([x, y]) => `${x},${y}`).join("/");
+  }
+  console.log(line);
+  if (line !==
+      "PARITY-FOG-WALK 1:50,34/49,34/48,34/47,34/46,34/45,34/44,34/43,34" +
+      " 1:51,34/51,34/51,34/51,34/51,34/51,34/51,34/51,34" +
+      " 0:56,37/56,36/56,35/56,34/56,34/56,34/56,34/56,34" +
+      " 0:56,37/56,37/56,37/56,37/56,37/56,37/56,37/56,37" +
+      " 0:56,38/56,38/56,38/56,38/56,38/56,38/56,38/56,38" +
+      " 1:51,34/51,34/51,34/51,34/51,34/51,34/51,34/51,34")
+    ok = false;
+  console.log(`[fog-walk] ${ok ? "✓ OK" : "✗ FAIL: C++/TS hidden walk diverged"}`);
+  return ok;
+}
+
+export function runFogDuelVector(): boolean {
+  const rounds = FOG_FIXTURE_ROUNDS.map(parseDuelRound);
+  const s = fogFixtureDuel();
+  let ok = true;
+  const fail = (what: string): void => {
+    console.log(`[fog-duel] ✗ FAIL ${what}`);
+    ok = false;
+  };
+
+  const log: LoggedAction[] = [];
+  let trace = "";
+  let hidden = 0;
+  for (const round of rounds) {
+    if (s.gameOver) break;
+    const wasHidden = s.isRoundHidden();
+    const t = s.roundIndex;
+    const before = log.length;
+    log.push(...driveDuel(s, DUEL_FIXTURE_VISIT_ID, [round]));
+
+    // A hidden round draws nothing (fog spec section 3b): the stream after
+    // its actions is the one the round's reseed left.
+    if (wasHidden) {
+      hidden++;
+      const probe = DungeonSession.replayDuel(
+        DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+        DUEL_FIXTURE_VISIT_ID, log.slice(0, log.length - 2), [], FOG);
+      if (probe.mergedLog.length !== log.length - 2)
+        fail(`probe replay stopped early in round ${t}`);
+      if (rngState(probe) !== rngState(s))
+        fail(`hidden round ${t} drew from the RNG`);
+    }
+    if (log.length <= before) fail(`round ${t} logged nothing`);
+
+    const p = s.players;
+    trace += `${t}${wasHidden ? "h" : "o"}:${p[0].x},${p[0].y}:${p[1].x},${p[1].y};`;
+
+    // The pinned moments, checked directly so a break reports itself here
+    // and not as a hash difference.
+    if (t === 6 && !(s.isRoundHidden() && p[0].x === 55 && p[0].y === 36
+                     && p[1].x === 55 && p[1].y === 34))
+      fail("round 6 positions");
+    if (t === 7 && !(p[0].x === 56 && p[0].y === 35 && p[1].x === 55
+                     && p[1].y === 34 && !s.isRoundHidden()))
+      fail("round 7 same-tile resolution");
+    if (t === 8 && !(p[1].x === 47 && s.isRoundHidden()))
+      fail("round 8 open travel");
+    if (t === 10 && !(p[0].x === 56 && p[1].x === 48 && p[1].y === 34
+                      && !s.isRoundHidden()))
+      fail("round 10 travel cut");
+  }
+
+  if (!s.gameOver) fail("duel did not finish");
+  if (s.mergedLog.length !== log.length) fail("merged log length");
+
+  // The settlement path replays the log alone.
+  const replay = DungeonSession.replayDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID, log, [], FOG);
+  if (replay.mergedLog.length !== log.length
+      || replay.players[0].x !== s.players[0].x
+      || replay.players[1].x !== s.players[1].x)
+    fail("replay disagrees");
+
+  let line = duelParityLine("PARITY-FOG", s, log);
+  line += ` hidden=${hidden}`;
+  line += ` trace=${sha256Hex(trace)}`;
+  console.log(line);
+  const replayLine = duelParityLine("PARITY-FOG", replay, log);
+  if (line.slice(0, replayLine.length) !== replayLine)
+    fail("live run and replay disagree");
+
+  if (line !==
+      "PARITY-FOG p0[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0 hp=39" +
+      " dmg=0 pvp=95 death=0 exit=] p1[dead=1 exited=0 absent=0 xp=0" +
+      " gold=0 kills=0 hp=0 dmg=0 pvp=61 death=1 exit=] winner=0" +
+      " rounds=24 entries=149" +
+      " hash=72ac71d606ab34d4dcd7dfe1300a2fa88ce1411099fcf4574177ba70a554eff4" +
+      " hidden=10" +
+      " trace=b87750aa98f67964f1e1f98fd6f69d3501b351ca9dff6caf1f5b1d59067224aa")
+    ok = false;
+
+  // The same entries mean different things with and without the flag
+  // (AFogLogDoesNotReplayAsAnOpenDuel).
+  const asOpen = DungeonSession.replayDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID, log);
+  if (!(asOpen.duelWinner !== s.duelWinner
+        || asOpen.players[0].hp !== s.players[0].hp
+        || asOpen.players[1].hp !== s.players[1].hp
+        || asOpen.mergedLog.length !== log.length))
+    fail("fog log replays identically as an open duel");
+
+  console.log(`[fog-duel] ${ok ? "✓ OK" : "✗ FAIL: C++/TS fog duel diverged"}`);
+  return ok;
+}
+
+export function runFogAbandonVector(): boolean {
+  // Up to and including round 8, the open round after the first contact;
+  // rounds 9 on are hidden again.
+  const rounds = FOG_FIXTURE_ROUNDS.slice(0, FOG_FIRST_OPENING_ROUNDS + 1)
+                                   .map(parseDuelRound);
+  const s = fogFixtureDuel();
+  const log = driveDuel(s, DUEL_FIXTURE_VISIT_ID, rounds);
+
+  const phase: string = s.phase;
+  let ok = !s.gameOver && s.isRoundHidden() && phase === "commit";
+  s.markAbsent(1);
+  if (!s.gameOver || s.duelWinner !== 0) ok = false;
+
+  const line = duelParityLine("PARITY-FOG-ABANDON", s, log);
+  console.log(line);
+  if (line !==
+      "PARITY-FOG-ABANDON p0[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0" +
+      " hp=100 dmg=0 pvp=0 death=0 exit=] p1[dead=0 exited=0 absent=1" +
+      " xp=0 gold=0 kills=0 hp=95 dmg=0 pvp=0 death=0 exit=] winner=0" +
+      " rounds=9 entries=54" +
+      " hash=9d0653acd10f39ed973990fe51d7636853337926bb318d4367518fd08bc36185")
+    ok = false;
+  console.log(`[fog-abandon] ${ok ? "✓ OK" : "✗ FAIL: fog abandonment diverged"}`);
+  return ok;
+}
+
+/** Plays one round with the given bodies and fresh fixed salts.  Mirrors
+    PlayRound in the C++ FogDuelTests. */
+function fogPlayRound(s: DungeonSession, a: string, b: string,
+                      log: LoggedAction[]): void {
+  const t = String(s.roundIndex);
+  const round: DuelChoice[] = [
+    { action: fogAction(a), salt: sha256Hex(`fog-test:${t}:0`).slice(0, 32) },
+    { action: fogAction(b), salt: sha256Hex(`fog-test:${t}:1`).slice(0, 32) },
+  ];
+  log.push(...driveDuel(s, DUEL_FIXTURE_VISIT_ID, [round]));
+}
+
+/** The two concession tests of FogDuelTests (not PARITY lines). */
+export function runFogConcessionChecks(): boolean {
+  let ok = true;
+
+  // A concession in a hidden round ends it before any step: participant 0
+  // steps back onto its gate, then concedes while participant 1 has
+  // committed to a travel that is never applied or logged.
+  {
+    const s = fogFixtureDuel();
+    const log: LoggedAction[] = [];
+    fogPlayRound(s, "move 0 1", "wait", log);
+    if (!s.isRoundHidden() || s.players[0].y !== 39) ok = false;
+    fogPlayRound(s, "gate", "travel -1 0", log);
+    if (!s.gameOver || s.duelWinner !== 1
+        || s.players[1].x !== 51 || s.players[1].y !== 34) ok = false;
+  }
+
+  // A later concession cancels a held-back walk.
+  {
+    const setups = duelFixtureSetups();
+    setups[0].entryDir = "north";
+    setups[1].entryDir = "south";
+    const s = DungeonSession.createDuel(
+      DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, setups, DUEL_FIXTURE_VISIT_ID,
+      [], FOG);
+    if (!s.isRoundHidden() || s.players[1].x !== 51 || s.players[1].y !== 34)
+      ok = false;
+    const x0 = s.players[0].x, y0 = s.players[0].y;
+    const log: LoggedAction[] = [];
+    for (let k = 0; k < 5; k++) fogPlayRound(s, "wait", "move 1 0", log);
+    for (let k = 0; k < 5; k++) fogPlayRound(s, "wait", "move 0 1", log);
+    if (!s.isRoundHidden()
+        || s.dungeon.getTile(s.players[1].x, s.players[1].y) !== Tile.Gate)
+      ok = false;
+    fogPlayRound(s, "travel 0 1", "gate", log);
+    if (!s.gameOver || s.duelWinner !== 0
+        || s.players[0].x !== x0 || s.players[0].y !== y0) ok = false;
+  }
+
+  console.log(`[fog-concede] ${ok ? "✓ OK" : "✗ FAIL: fog concession diverged"}`);
+  return ok;
+}
+
 const results = [
   runParityTest(),
   runSettleHashVector(),
@@ -1017,6 +1415,12 @@ const results = [
   runDuelStallVector(),
   runDuelCommitHashVector(),
   runDuelEntryEncodingVectors(),
+  runFogSeesVector(),
+  runFogSpawnVector(),
+  runFogWalkVector(),
+  runFogDuelVector(),
+  runFogAbandonVector(),
+  runFogConcessionChecks(),
 ];
 runEquipParityVector();
 // A thrown error makes `node dist/game/parity_test.js` exit non-zero.

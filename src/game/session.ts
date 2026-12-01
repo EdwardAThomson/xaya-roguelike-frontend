@@ -76,6 +76,15 @@ export const DUEL_SPAWN_SPACING = 8;
 export const TRAVEL_MAX_STEPS = 8;
 export const TRAVEL_VIEW_RADIUS = 8;
 
+/**
+ * How far a duellist sees in a fog duel (SPEC_psi_fog_duels.md section 2),
+ * Euclidean and compared squared.  Consensus: the round mode, the
+ * hidden-round contact cut and the fog spawn rule all read it, and the
+ * client's PSI padding size follows from it.  Mirrors
+ * DungeonGame::SIGHT_RADIUS.
+ */
+export const SIGHT_RADIUS = 8;
+
 export interface GameAction {
   type: ActionType;
   dx?: number;
@@ -322,6 +331,26 @@ export class DungeonSession {
   /** Deaths so far, for PlayerState.deathSeq. */
   private deathCounter: number = 0;
 
+  /* ---- Fog duel state (all inert unless `fog`) ------------------------- */
+
+  /**
+   * A fog duel (SPEC_psi_fog_duels.md): a duel with a clean arena, in which
+   * a round that starts with the duellists out of sight of each other is
+   * played hidden.  Fixed for the run.
+   */
+  fog: boolean = false;
+
+  /**
+   * Whether the current round is hidden (fog spec section 2): decided from
+   * the positions at the start of the round, never declared.
+   */
+  roundHidden: boolean = false;
+
+  /** A hidden round's movement actions, held back until both are in so
+      they can be walked in lockstep (fog spec section 3b). */
+  private hiddenMoves: GameAction[] = [{ type: "wait" }];
+  private hiddenPending: boolean[] = [false];
+
   /**
    * The decided duel winner's canonical index, or -1 while undecided.
    * Latched the first time at most one participant is active, so a
@@ -331,6 +360,11 @@ export class DungeonSession {
   duelWinner: number = -1;
 
   isDuel(): boolean { return this.mode === "duel"; }
+
+  /* Fog duel accessors (SPEC_psi_fog_duels.md).  Mirror IsFog and
+     IsRoundHidden. */
+  isFog(): boolean { return this.fog; }
+  isRoundHidden(): boolean { return this.roundHidden; }
 
   /**
    * Single-player constructor (original API, byte-identical behaviour):
@@ -357,7 +391,8 @@ export class DungeonSession {
 
   /** createMulti and createDuel: the mode is needed before placement. */
   private static build(seed: string, depth: number, setups: PlayerSetup[],
-                       constraints: Gate[], mode: DuelMode): DungeonSession {
+                       constraints: Gate[], mode: DuelMode,
+                       fog: boolean = false): DungeonSession {
     const s: DungeonSession = Object.create(DungeonSession.prototype);
     s.players = [];
     s.curTurn = 0;
@@ -375,8 +410,11 @@ export class DungeonSession {
     // inert in co-op but must not be left undefined (an undefined
     // duelWinner reads as "already decided" and stops the duel ever
     // ending).
-    // Set before placement: a duel places its participants differently.
+    // Set before placement: a duel places its participants differently,
+    // and a fog duel differently again.
     s.mode = mode;
+    s.fog = fog;
+    s.roundHidden = false;
     s.duelVisitId = 0;
     s.phase = "act";
     s.roundIndex = 0;
@@ -405,15 +443,19 @@ export class DungeonSession {
    * so a commit made in one duel can never be replayed into another.  The
    * dungeon, its monsters and its items are generated exactly as for a
    * co-op run on the same segment -- the arena stays lively (spec §8) --
-   * and the run opens in the commit phase of round 0.  Mirrors
-   * DungeonGame::CreateDuel.
+   * and the run opens in the commit phase of round 0.  With `fog` set
+   * (SPEC_psi_fog_duels.md) the arena is cleared and the duellists spawn
+   * out of sight (build).  Mirrors DungeonGame::CreateDuel.
    */
   static createDuel(seed: string, depth: number, setups: PlayerSetup[],
-                    visitId: number, constraints: Gate[] = []): DungeonSession {
-    const s = DungeonSession.build(seed, depth, setups, constraints, "duel");
+                    visitId: number, constraints: Gate[] = [],
+                    fog: boolean = false): DungeonSession {
+    const s = DungeonSession.build(seed, depth, setups, constraints, "duel",
+                                   fog);
     s.duelVisitId = visitId;
     s.phase = "commit";
     s.roundIndex = 0;
+    s.beginRound();
     return s;
   }
 
@@ -425,8 +467,10 @@ export class DungeonSession {
    */
   static replayDuel(seed: string, depth: number, setups: PlayerSetup[],
                     visitId: number, log: LoggedAction[],
-                    constraints: Gate[] = []): DungeonSession {
-    const s = DungeonSession.createDuel(seed, depth, setups, visitId, constraints);
+                    constraints: Gate[] = [],
+                    fog: boolean = false): DungeonSession {
+    const s = DungeonSession.createDuel(seed, depth, setups, visitId,
+                                        constraints, fog);
     for (const la of log)
       if (!s.processActionBy(la.actor, la.action)) break;
     return s;
@@ -438,6 +482,9 @@ export class DungeonSession {
     this.players = [];
     this.roundCommits = new Array<string>(setups.length).fill("");
     this.roundSalts = new Array<string>(setups.length).fill("");
+    this.hiddenMoves = [];
+    for (let i = 0; i < setups.length; i++) this.hiddenMoves.push({ type: "wait" });
+    this.hiddenPending = new Array<boolean>(setups.length).fill(false);
 
     for (let i = 0; i < setups.length; i++) {
       const su = setups[i];
@@ -472,17 +519,26 @@ export class DungeonSession {
     for (let i = 0; i < setups.length; i++)
       this.placePlayer(i, setups[i].entryDir ?? "");
 
-    // Spawn monsters (must match C++ order).
-    this.monsters = spawnMonsters(this.dungeon, depth, this.rng);
-    // Remove any monster that spawned on or near any participant.
-    this.monsters = this.monsters.filter(m => {
-      for (const p of this.players)
-        if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5) return false;
-      return true;
-    });
+    // A fog duel is fought in a clean arena: no monsters and no ground
+    // items (fog spec section 2).  Either would make one client's world
+    // depend on where the hidden opponent is.  Skipping the spawns moves the
+    // RNG stream, which is harmless because a duel reseeds before every
+    // round's actions.
+    this.monsters = [];
+    this.groundItems = [];
+    if (!this.fog) {
+      // Spawn monsters (must match C++ order).
+      this.monsters = spawnMonsters(this.dungeon, depth, this.rng);
+      // Remove any monster that spawned on or near any participant.
+      this.monsters = this.monsters.filter(m => {
+        for (const p of this.players)
+          if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5) return false;
+        return true;
+      });
 
-    // Spawn ground items.
-    this.spawnGroundItems();
+      // Spawn ground items.
+      this.spawnGroundItems();
+    }
 
     // Each participant's starting potions go into their session loot.
     for (let i = 0; i < setups.length; i++)
@@ -588,6 +644,11 @@ export class DungeonSession {
    */
   private placeAlongWayIn(i: number, ax: number, ay: number,
                           target: number): boolean {
+    // A fog duel wants its duellists out of sight of each other from the
+    // first round.  Only when the anchor's area has no such tile does it
+    // fall back to the plain spacing below.
+    if (this.fog && this.placeOutOfSight(i, ax, ay, target)) return true;
+
     // Breadth-first over walkable floor from the anchor, 8-connected
     // because moves are, with neighbours visited dy-major then dx-minor so
     // the order is fixed.  Gate tiles neither pass nor qualify: standing on
@@ -634,6 +695,56 @@ export class DungeonSession {
     this.players[i].x = bestX;
     this.players[i].y = bestY;
     return true;
+  }
+
+  /**
+   * The fog half of placeAlongWayIn: the first free floor tile, in the same
+   * breadth-first order, at least `target` steps from the anchor that no
+   * earlier participant sees.  False, placing nothing, if there is none.
+   * Mirrors DungeonGame::PlaceOutOfSight.
+   */
+  private placeOutOfSight(i: number, ax: number, ay: number,
+                          target: number): boolean {
+    // The same breadth-first walk as placeAlongWayIn, in the same order, but
+    // carried on past `target` until it dequeues a tile that qualifies:
+    // floor, free, at least `target` steps in, and seen by no participant
+    // placed before this one.
+    const dist = new Int32Array(WIDTH * HEIGHT).fill(-1);
+    const queue: [number, number][] = [[ax, ay]];
+    dist[ay * WIDTH + ax] = 0;
+
+    for (let head = 0; head < queue.length; head++) {
+      const [x, y] = queue[head];
+      const d = dist[y * WIDTH + x];
+
+      if (d >= target && this.dungeon.getTile(x, y) === Tile.Floor) {
+        let ok = true;
+        for (let j = 0; j < i && ok; j++)
+          if ((this.players[j].x === x && this.players[j].y === y)
+              || this.sees(this.players[j].x, this.players[j].y, x, y))
+            ok = false;
+        if (ok) {
+          this.players[i].x = x;
+          this.players[i].y = y;
+          return true;
+        }
+      }
+
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= WIDTH || ny < 0 || ny >= HEIGHT) continue;
+          if (this.dungeon.getTile(nx, ny) !== Tile.Floor) continue;
+          if (dist[ny * WIDTH + nx] !== -1) continue;
+          dist[ny * WIDTH + nx] = d + 1;
+          queue.push([nx, ny]);
+        }
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -685,6 +796,8 @@ export class DungeonSession {
     s.xpPool = 0;
     s.killGoldPool = 0;
     s.gameOver = false;
+    s.fog = false;
+    s.roundHidden = false;
     s.messages = [];
     s.actionLog = [];
     s.mergedLog = [];
@@ -906,8 +1019,18 @@ export class DungeonSession {
       // applied as a wait (spec §2).  Both clients reach that conclusion
       // from public data, and the log still records what was committed to,
       // so the commitment above keeps verifying.
-      if (!this.applyActionEffects(actor, action))
+      // A hidden round's movement is held back and walked in lockstep once
+      // both actions are in (fog spec section 3b).  Everything else touches
+      // only its own player and takes effect now, before sub-step 1; that
+      // includes a gate exit, which concedes on the spot exactly as in an
+      // open round.
+      if (this.roundHidden
+          && (action.type === "move" || action.type === "travel")) {
+        this.hiddenMoves[actor] = action;
+        this.hiddenPending[actor] = true;
+      } else if (!this.applyActionEffects(actor, action)) {
         this.applyActionEffects(actor, { type: "wait" });
+      }
     }
 
     this.actionLog.push(action);
@@ -945,10 +1068,13 @@ export class DungeonSession {
       return true;
     }
 
-    // Round over: the monsters take their pass -- they treat both
-    // duellists as targets (spec §8) -- and only then is the duel
-    // re-examined, so a pass that kills both plays out in full and is
-    // resolved by death order.
+    // Round over.  A hidden round's movement happens now, both walks at
+    // once.
+    if (this.roundHidden) this.resolveHiddenRound();
+
+    // The monsters take their pass -- they treat both duellists as targets
+    // (spec §8) -- and only then is the duel re-examined, so a pass that
+    // kills both plays out in full and is resolved by death order.
     this.processMonsterTurns();
     this.checkDuelEnd();
     if (this.gameOver) return true;
@@ -957,6 +1083,7 @@ export class DungeonSession {
     this.phase = "commit";
     this.roundCommits.fill("");
     this.roundSalts.fill("");
+    this.beginRound();
     const first = this.firstActive();
     this.curTurn = first === -1 ? 0 : first;
     return true;
@@ -1437,14 +1564,170 @@ export class DungeonSession {
     for (const m of this.monsters)
       if (m.alive && inView(m.x, m.y)) return true;
 
-    // An ally in view is company, not an interruption.
+    // An ally in view is company, not an interruption.  In a fog duel "in
+    // view" is the symmetric sees, so that it means the same thing here, to
+    // the round mode and to the clients' PSI query (fog spec section 11).
     if (this.mode === "duel")
       for (let i = 0; i < this.players.length; i++)
         if (i !== actor && this.isActive(i)
-            && inView(this.players[i].x, this.players[i].y))
+            && (this.fog
+                ? this.sees(p.x, p.y, this.players[i].x, this.players[i].y)
+                : inView(this.players[i].x, this.players[i].y)))
           return true;
 
     return false;
+  }
+
+  /**
+   * Symmetric sight between two tiles (fog spec section 2): within
+   * SIGHT_RADIUS, and the Bresenham line in one direction OR the other has
+   * no wall strictly between its ends.  Integer-only.  A tile sees itself,
+   * and adjacent tiles always see each other.  Mirrors DungeonGame::Sees.
+   */
+  sees(x1: number, y1: number, x2: number, y2: number): boolean {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    if (dx * dx + dy * dy > SIGHT_RADIUS * SIGHT_RADIUS) return false;
+    // One Bresenham direction can pass through different tiles from the
+    // other, so either counts: that is what makes this symmetric.
+    return this.hasLineOfSight(x1, y1, x2, y2)
+        || this.hasLineOfSight(x2, y2, x1, y1);
+  }
+
+  /**
+   * In bounds and not a wall: all a hidden-round step can depend on, since
+   * the arena is clean and the opponent is out of reach.  Mirrors
+   * DungeonGame::TerrainWalkable.
+   */
+  private terrainWalkable(x: number, y: number): boolean {
+    if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return false;
+    return this.dungeon.getTile(x, y) !== Tile.Wall;
+  }
+
+  /**
+   * Where participant `actor` would stand after each of the
+   * TRAVEL_MAX_STEPS sub-steps of a hidden round if it took `action`, with
+   * no cut applied (fog spec section 3b): entry k-1 is the position after
+   * sub-step k.  A function of the terrain and the actor alone, so a client
+   * can compute its own walk without knowing the opponent's; the replay
+   * cuts both walks at the first sub-step with contact.  A non-move action,
+   * or a move whose first step is blocked, holds still.  Mirrors
+   * DungeonGame::HiddenWalk.
+   */
+  hiddenWalk(actor: number, action: GameAction): [number, number][] {
+    return this.hiddenWalkFrom(this.players[actor].x, this.players[actor].y,
+                               action);
+  }
+
+  /**
+   * The same walk from an arbitrary tile.  Client only: during a hidden
+   * stretch the shared session stands still at the last opening while the
+   * runner tracks where its own player has walked since (net/fog.ts), so
+   * it needs the walk from THAT tile, not from the session's.
+   */
+  hiddenWalkFrom(fromX: number, fromY: number,
+                 action: GameAction): [number, number][] {
+    let x = fromX;
+    let y = fromY;
+
+    // How many sub-steps the action still wants to take: a move takes one,
+    // a travel up to all of them, anything else none.  A blocked step ends
+    // the walk, and a blocked FIRST step means the action was never
+    // applicable, which a duel plays as a wait: both are "hold still".
+    const adx = action.dx ?? 0;
+    const ady = action.dy ?? 0;
+    let steps = 0;
+    const validDir = adx >= -1 && adx <= 1 && ady >= -1 && ady <= 1
+                     && (adx !== 0 || ady !== 0);
+    if (validDir && action.type === "move") steps = 1;
+    else if (validDir && action.type === "travel") steps = TRAVEL_MAX_STEPS;
+
+    const walk: [number, number][] = [];
+    for (let k = 0; k < TRAVEL_MAX_STEPS; k++) {
+      if (k < steps) {
+        const nx = x + adx;
+        const ny = y + ady;
+        if (this.terrainWalkable(nx, ny)) {
+          x = nx;
+          y = ny;
+        } else {
+          steps = 0;
+        }
+      }
+      walk.push([x, y]);
+    }
+    return walk;
+  }
+
+  /** Decides the mode of the round that is about to start.  Mirrors
+      DungeonGame::BeginRound. */
+  private beginRound(): void {
+    this.roundHidden = this.fog && this.players.length === 2
+                       && this.isActive(0) && this.isActive(1)
+                       && !this.sees(this.players[0].x, this.players[0].y,
+                                     this.players[1].x, this.players[1].y);
+    this.hiddenPending.fill(false);
+  }
+
+  /**
+   * Walks a hidden round's held-back movement in lockstep, cuts it at the
+   * first sub-step with contact and applies the same-tile rule.  Mirrors
+   * DungeonGame::ResolveHiddenRound.
+   */
+  private resolveHiddenRound(): void {
+    // Both duellists walk in lockstep, not in canonical order (fog spec
+    // section 3b): what matters is whether they came into sight during the
+    // round, and that must not depend on who is listed first.
+    const walk: [number, number][][] = [[], []];
+    for (let i = 0; i < 2; i++) {
+      if (this.hiddenPending[i]) {
+        walk[i] = this.hiddenWalk(i, this.hiddenMoves[i]);
+      } else {
+        for (let k = 0; k < TRAVEL_MAX_STEPS; k++)
+          walk[i].push([this.players[i].x, this.players[i].y]);
+      }
+    }
+
+    const start: [number, number][] = [
+      [this.players[0].x, this.players[0].y],
+      [this.players[1].x, this.players[1].y],
+    ];
+    const at = (i: number, k: number): [number, number] =>
+      k === 0 ? start[i] : walk[i][k - 1];
+    const same = (a: [number, number], b: [number, number]): boolean =>
+      a[0] === b[0] && a[1] === b[1];
+
+    // k* is the first sub-step after which they are in contact.  Both stop
+    // there, whatever their actions had left.
+    let last = TRAVEL_MAX_STEPS;
+    let contact = false;
+    for (let k = 1; k <= TRAVEL_MAX_STEPS; k++) {
+      const a = at(0, k);
+      const b = at(1, k);
+      if (this.sees(a[0], a[1], b[0], b[1])) {
+        last = k;
+        contact = true;
+        break;
+      }
+    }
+
+    let pos0 = at(0, last);
+    let pos1 = at(1, last);
+
+    // Two duellists who were not in contact a sub-step ago are at least two
+    // tiles apart, so they can only meet on one tile by both stepping onto
+    // it.  Whoever stepped onto it stays where it was instead, participant 1
+    // if both did; that tile is free for the same reason.
+    if (contact && same(pos0, pos1)) {
+      if (!same(at(1, last), at(1, last - 1))) pos1 = at(1, last - 1);
+      else pos0 = at(0, last - 1);
+    }
+
+    this.players[0].x = pos0[0];
+    this.players[0].y = pos0[1];
+    this.players[1].x = pos1[0];
+    this.players[1].y = pos1[1];
+    this.hiddenPending.fill(false);
   }
 
   private hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {

@@ -37,7 +37,16 @@ const DIRS = { east: [1, 0], west: [-1, 0], north: [0, 1], south: [0, -1] };
  * scenario, so a recording is the fight and not the housekeeping after it.
  */
 const VIDEO_DIR = process.env.ROG_VIDEO || "";
-const ONLY_DUEL = process.env.ROG_ONLY_DUEL === "1";
+/**
+ * ROG_FOG=1 hosts the duel with "Fog of war" ticked (backend
+ * SPEC_psi_fog_duels.md) and drives it through its hidden rounds.  The
+ * DRIVER is omniscient where the players are not: it reads each page's own
+ * true position and walks each toward the other, so the two meet without
+ * either client ever being told where the opponent is.  The stall scenario
+ * is skipped in this mode.
+ */
+const FOG = process.env.ROG_FOG === "1";
+const ONLY_DUEL = process.env.ROG_ONLY_DUEL === "1" || FOG;
 
 const findings = [];
 /** Set once the fight loop is reached; drives one actor's duel move. */
@@ -327,6 +336,11 @@ try {
   if (await setFloor(A.page, floor))
     console.log(`   host staked ${maxStake}, will accept ${floor} or more`);
   else if (floor > 0) fail("the floor field did not appear for a non-zero stake");
+  if (FOG) {
+    const box = await A.page.$(".modal-toggle-input");
+    if (!box) fail("the stake dialog has no fog-of-war option");
+    else { await box.check(); console.log("   host ticked Fog of war"); }
+  }
   await A.page.click(".modal-confirm");
   const hosted = await A.until((x) => !!x.player?.active_visit, 35000, "the duel to open");
   const visitId = hosted.player.active_visit.visit_id;
@@ -409,7 +423,55 @@ try {
   const t0 = Date.now();
   let lastTurn = -1;
   let reportedDeath = false;
+  // Fog bookkeeping: what the run must have shown to count as a fog duel.
+  const fogSeen = { hidden: 0, open: 0, ahead: false, lostSight: 0 };
   while (Date.now() - t0 < MAX_MS) {
+    if (FOG) {
+      const states = [await A.state(), await B.state()];
+      if (!states[0].coop && !states[1].coop) break;
+      if (states.some((s) => !s.coop)) { await sleep(120); continue; }
+      const problem = states.map((s) => s.coop.fogProblem).find((p) => p);
+      if (problem) { fail(`a client stopped the fog duel: ${problem}`); break; }
+      for (let i = 0; i < 2; i++) {
+        const d = i === 0 ? A : B;
+        const st = states[i], c = st.coop;
+        if (st.modal) { await d.closeModal(); continue; }
+        if (!c.fog) { fail("the session is not a fog session"); break; }
+        const selfS = c.players[c.me];
+        if (selfS.dead || selfS.exited || c.settling) continue;
+        if (c.hidden) {
+          if (!c.choicePending) continue;
+          fogSeen.hidden++;
+          // The session stands still; the player has walked on.
+          if (c.own.x !== selfS.x || c.own.y !== selfS.y) fogSeen.ahead = true;
+          const foe = states[1 - i].coop.own;
+          const step = bfsStep(walls, c.own.x, c.own.y, foe.x, foe.y);
+          if (!step || (!step[0] && !step[1])) await d.call("input", "wait");
+          else await d.call("input", "move", step[0], step[1]);
+        } else {
+          if (c.pendingOwn || !c.myTurn || !c.choicePending) continue;
+          fogSeen.open++;
+          const foe = c.players[1 - c.me];
+          if (Math.abs(selfS.x - foe.x) <= 1 && Math.abs(selfS.y - foe.y) <= 1)
+            await d.call("input", "move", foe.x - selfS.x, foe.y - selfS.y);
+          else {
+            const step = bfsStep(walls, selfS.x, selfS.y, foe.x, foe.y);
+            if (!step || (!step[0] && !step[1])) await d.call("input", "wait");
+            else await d.call("input", "move", step[0], step[1]);
+          }
+        }
+      }
+      const st = states[0];
+      if (st.coop.turns >= lastTurn + 10) {
+        lastTurn = st.coop.turns;
+        console.log(`   entry ${String(st.coop.turns).padStart(3)}  ` +
+          st.coop.players.map((p, i) => `${st.coop.names[i]} ${p.dead ? "DEAD" : p.hp}`).join("  ") +
+          `  ${st.coop.hidden ? "hidden" : "in sight"}`);
+      }
+      if (states.every((s) => s.session?.gameOver)) break;
+      await sleep(120);
+      continue;
+    }
     for (const d of [A, B]) {
       const st = await d.state();
       if (st.modal) { await d.closeModal(); continue; }
@@ -459,6 +521,19 @@ try {
     await sleep(120);
   }
 
+  if (FOG) {
+    if (fogSeen.hidden === 0) fail("the fog duel never played a hidden round");
+    else if (fogSeen.open === 0) fail("the fog duel never came into sight");
+    else ok(`fog: ${fogSeen.hidden} hidden and ${fogSeen.open} open choices; the two met`);
+    // How long the hunt lasts depends on the arena: where the spawn rule
+    // leaves the two a tile beyond sight, one hidden round is all there is
+    // and nobody is ever seen walking ahead of the shared session.  Worth
+    // knowing which kind of run this was, but not a failure.
+    console.log(fogSeen.ahead
+      ? "   a player was seen ahead of the shared session (a multi-round hunt)"
+      : "   the hunt lasted a single hidden round in this arena");
+  }
+
   console.log("7. settlement");
   let v = null;
   for (let i = 0; i < 150; i++) {
@@ -469,6 +544,8 @@ try {
   if (!v || v.status !== "completed") fail(`duel did not complete (status ${v?.status})`);
   else {
     ok(`duel #${visitId} completed on-chain`);
+    if (FOG && v.fog !== true) fail("the settled visit is not marked as a fog duel");
+    else if (FOG) ok("the GSP replayed and settled it as a fog duel");
     for (const r of v.results ?? [])
       console.log(`   ${r.name}: survived=${r.survived} xp=${r.xp_gained} gold=${r.gold_gained}`);
     // The one consensus path in 4a that only ever ran in unit tests: the

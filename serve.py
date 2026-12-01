@@ -13,6 +13,12 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 
 
 class NoCacheHandler(SimpleHTTPRequestHandler):
+    # The vendored libsodium modules are .mjs; a browser refuses a module
+    # served as anything but JavaScript, and older Pythons do not know the
+    # extension.
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                      ".mjs": "text/javascript"}
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, must-revalidate")
         self.send_header("Expires", "0")
