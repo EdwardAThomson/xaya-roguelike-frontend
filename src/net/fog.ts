@@ -84,7 +84,8 @@ export class FogStretch {
   /** Last round the opening covers, once someone has called it. */
   private closeAt = -1;
   private closed = false;
-  /** Why this client stopped trusting the peer, if it did. */
+  /** Why this client stopped playing the stretch, if it did: the peer was
+      caught (accuse), or this client cannot go on (halt). */
   fraud: string | null = null;
 
   constructor(private session: DungeonSession, private me: 0 | 1,
@@ -191,6 +192,15 @@ export class FogStretch {
   }
 
   /**
+   * Stops the stretch for a reason on this client's side rather than the
+   * peer's (a reload it cannot resume from): nothing more is sent or
+   * written, and the peer is not blamed.
+   */
+  halt(reason: string): void {
+    if (!this.fraud) this.fraud = reason;
+  }
+
+  /**
    * One message from the peer, in the order the peer sent them.  Returns
    * false if it cannot be taken yet (a message 1 for a round this client
    * has not reached), so the runner leaves it queued.
@@ -255,7 +265,7 @@ export class FogStretch {
 
   /** Reveals this client's hidden rounds up to and including `upTo`. */
   private open(upTo: number): void {
-    if (this.opened) return;
+    if (this.opened || this.fraud) return;
     this.opened = true;
     this.closeAt = upTo;
     const rounds: OpenedRound[] = [];

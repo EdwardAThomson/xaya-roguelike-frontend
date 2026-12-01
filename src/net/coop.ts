@@ -41,6 +41,18 @@
  * streams as everything else but are handed to it instead of the engine.
  * When the stretch closes it has written its rounds into the session, and
  * the ordinary duel path above carries on from there.
+ *
+ * A reload during a hidden stretch is rebuilt the same way as everything
+ * else, by draining the relay from index 0, with one difference: this
+ * client's own hidden messages are not taken from the relay but RE-DERIVED.
+ * Every byte it sent in a hidden round is a function of where it stood, what
+ * it chose and its salt, so the stretch is played again from the session's
+ * position, with each sealed choice read back from storage at the point the
+ * stretch asks for it, and every message the stretch would send is checked
+ * against the copy the relay holds at that ordinal instead of being sent
+ * again.  The peer audits against those exact bytes, so a mismatch, or a
+ * choice that is missing when the relay shows it was made, stops the duel
+ * on this client (fogProblem) rather than letting it guess.
  */
 
 import { DungeonSession, GameAction, duelCommitHash } from "../game/session.js";
@@ -56,6 +68,25 @@ export function randomSaltHex(): string {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
   return Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** JSON with object keys sorted, so a message that went through the relay
+    compares equal to the same message built locally. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort()
+      .filter(k => o[k] !== undefined)
+      .map(k => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** A short name for a relayed entry, for messages to the player. */
+function describeWire(a: unknown): string {
+  if (!isFogWire(a)) return `a ${(a as { type?: unknown }).type} entry`;
+  return a.kind === "open" ? "an opening" : `${a.kind} of round ${a.round}`;
 }
 
 /** One relayed action: who, their per-participant ordinal, and the action. */
@@ -256,6 +287,8 @@ export class CoopRunner {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private graceTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
+  /** True once a poll has returned, so this client has seen the relay. */
+  private synced = false;
   private stopped = false;
   /** Last transport failure, for the UI; cleared on the next success. */
   transportError: string | null = null;
@@ -348,6 +381,12 @@ export class CoopRunner {
   /** True while the duel is in a hidden stretch. */
   get inHiddenStretch(): boolean { return this.hidden() !== null; }
 
+  /** The hidden round this client is playing, or null outside a stretch. */
+  get hiddenRound(): number | null {
+    const st = this.hidden();
+    return st ? st.round : null;
+  }
+
   /**
    * Where this client's own player really stands.  During a hidden stretch
    * that is not where the session has it: the session stands still at the
@@ -370,11 +409,72 @@ export class CoopRunner {
       next ordinal of this client's stream like any other entry, but the
       engine never sees it. */
   private sendFog(wire: FogWire): void {
-    const n = this.mySent;
+    if (this.fogProblem !== null) return;
+    const n = this.consumed[this.me];
+    const sent = this.queues[this.me].get(n);
+    if (sent !== undefined) {
+      // Sent before a reload: the peer already holds these bytes and will
+      // audit against them, so this ordinal is never sent again, and a
+      // re-derivation that disagrees cannot be played on from.
+      if (canonicalJson(sent) !== canonicalJson(wire)) {
+        this.giveUp(`after a reload, this client's message ${n} does not come `
+                    + `out the same (${describeWire(sent)} on the relay, `
+                    + `${describeWire(wire)} re-derived)`);
+        return;
+      }
+      this.queues[this.me].delete(n);
+      this.consumed[this.me] = n + 1;
+      return;
+    }
+    // Live, consumed and mySent move together through a stretch.  After a
+    // reload they differ only while relayed own messages remain, and those
+    // are contiguous, so a gap here means the relay lost one of ours.
+    if (n !== this.mySent) {
+      this.giveUp(`this client's message ${n} is missing from the relay`);
+      return;
+    }
     this.mySent = n + 1;
     this.consumed[this.me] = n + 1;
     this.outbox.push({ n, action: wire as unknown as GameAction });
     void this.flush();
+  }
+
+  /**
+   * Stops playing the fog duel for a reason on this client's side: nothing
+   * further is sent, written or signed, and the opponent is not blamed.
+   */
+  private giveUp(reason: string): void {
+    if (this.fogProblem !== null) return;
+    this.fogProblem = reason;
+    this.stretch?.halt(reason);
+    this.onNote(`This duel cannot be resumed from here: ${reason}.`, "warning");
+  }
+
+  /**
+   * Makes again, after a reload, the choice this client had sealed for the
+   * stretch's current round.  "none" when no choice was stored and the
+   * relay does not show one being made, which is the ordinary case: the
+   * player has yet to choose.  "failed" when the relay holds this client's
+   * flight for the round but the choice behind it is gone.
+   */
+  private resumeChoice(st: FogStretch): "resumed" | "none" | "failed" {
+    const c = this.storedFogChoice(st.base, st.round);
+    if (c) {
+      this.choice = c;
+      this.choiceRound = st.round;
+      st.choose(c.action, c.salt);
+      return this.fogProblem === null ? "resumed" : "failed";
+    }
+    // Participant 0's first flight of a round, or participant 1's, cannot
+    // have been sent without the choice.
+    const next: unknown = this.queues[this.me].get(this.consumed[this.me]);
+    if (next !== undefined && isFogWire(next) && next.kind !== "open"
+          && next.round === st.round && next.kind === (this.me === 0 ? "m1" : "m2")) {
+      this.giveUp(`the choice this client sealed for hidden round ${st.round} `
+                  + `is not in storage, so what it sent cannot be re-derived`);
+      return "failed";
+    }
+    return "none";
   }
 
   /** A duel keypress held for the next round's commit window, if any. */
@@ -531,6 +631,7 @@ export class CoopRunner {
       // hash being taken and the entry count being read.
       if (this.stopped) return 0;
       this.transportError = null;
+      this.synced = true;
       if (msgs.length > 0) this.onMessages(msgs);
       return msgs.length;
     } catch (e) {
@@ -550,16 +651,9 @@ export class CoopRunner {
       if (m.n < this.consumed[idx]) continue;      // already applied (own echo, replay)
       if (idx === this.me) {
         if (m.n < this.mySent) continue;           // own, already queued/applied
-        if (isFogWire(m.action)) {
-          // A reload in the middle of a hidden stretch.  Rebuilding the
-          // stretch from the relay is not implemented, and guessing would
-          // put a wrong position into the next exchange, so stop here.
-          this.fogProblem = "this client was reloaded during a hidden stretch";
-          this.onNote("Reloaded during a hidden stretch: this duel cannot "
-                      + "be resumed from here.", "warning");
-          continue;
-        }
-        // Own action seen only via the relay: a reload.  Adopt it.
+        // Own action seen only via the relay: a reload.  Adopt it.  A
+        // hidden-stretch message is queued too, but never applied as it
+        // stands: the stretch re-derives it and sendFog checks the two.
         this.mySent = m.n + 1;
       } else if (this.otherQueuedAt === null) {
         this.otherQueuedAt = Date.now();
@@ -584,12 +678,25 @@ export class CoopRunner {
       const st = this.hidden();
       if (st || this.fogProblem !== null) {
         if (!st) break;
+        // After a reload: a choice already sealed for this round is made
+        // again BEFORE the next peer message is taken.  That is the order
+        // it happened in the first time (a sealed choice is stored before
+        // anything goes out, and none is asked for once an opening has been
+        // called), so the own messages it leads to are re-derived at the
+        // ordinals the relay holds them at.  A no-op in a client that was
+        // never reloaded: whatever it sealed, its stretch already has.
+        if (st.needChoice) {
+          const r = this.resumeChoice(st);
+          if (r === "resumed") continue;
+          if (r === "failed") break;
+        }
         const foe = 1 - this.me;
         const fn = this.consumed[foe];
         const wire = this.queues[foe].get(fn);
         if (!wire) break;
         if (!isFogWire(wire)) {
           this.fogProblem = "an open-round entry arrived during a hidden stretch";
+          st.halt(this.fogProblem);
           this.onNote(`Opponent broke the fog protocol: ${this.fogProblem}`, "warning");
           break;
         }
@@ -655,7 +762,7 @@ export class CoopRunner {
   get myChoicePending(): boolean {
     const s = this.session;
     const st = this.hidden();
-    if (st) return st.needChoice;
+    if (st) return st.needChoice && this.hiddenInputReady();
     if (this.fogProblem !== null) return false;
     return s.isDuel() && !s.gameOver && s.isPlayerActive(this.me)
       && s.phase === "commit" && this.choiceRound !== s.roundIndex;
@@ -673,11 +780,16 @@ export class CoopRunner {
     // rather than as an entry of its own, and the stretch sends it.
     const st = this.hidden();
     if (st) {
-      if (!st.needChoice) return false;
-      const sealed = { action, salt: randomSaltHex() };
+      if (!st.needChoice || !this.hiddenInputReady()) return false;
+      // A round sealed before a reload stays sealed: its commitment may
+      // already be on the wire, so a press that lands before the relay
+      // history does is answered with the stored choice, not a new one.
+      // Never true without a reload, since a stored round is a chosen one.
+      const sealed = this.storedFogChoice(st.base, st.round)
+        ?? { action, salt: randomSaltHex() };
       this.choice = sealed;
       this.choiceRound = st.round;
-      this.saveChoice(st.round);
+      this.saveFogChoice(st.base, st.round);
       const ok = st.choose(sealed.action, sealed.salt);
       this.drain();
       return ok;
@@ -712,7 +824,7 @@ export class CoopRunner {
     if (!s.isDuel() || s.gameOver || this.intent === null) return;
     const st = this.hidden();
     if (st) {
-      if (!st.needChoice) return;
+      if (!st.needChoice || !this.hiddenInputReady()) return;
       const held = this.intent;
       this.intent = null;
       this.commitChoice(held);
@@ -762,6 +874,55 @@ export class CoopRunner {
     try {
       localStorage.setItem(this.choiceKey(round), JSON.stringify(this.choice));
     } catch { /* private mode or storage disabled: nothing more we can do */ }
+  }
+
+  /**
+   * localStorage key for a choice sealed in a HIDDEN round.  Kept apart from
+   * the open-round keys because a round number alone does not name one
+   * choice: participant 0 can seal round r + 1 of a stretch that the
+   * opening then ends at r, and r + 1 is played again as an open round with
+   * a fresh choice; a later stretch could also restart from that round.  So
+   * the stretch's first round is part of the key, and so is the
+   * participant, so two seats in one browser profile cannot overwrite each
+   * other.  Shares the visit prefix, so clearStoredChoices removes these too.
+   */
+  private fogChoiceKey(base: number, round: number): string {
+    return `rog:duelchoice:${this.session.duelVisitId}:fog:${this.me}:${base}:${round}`;
+  }
+
+  private saveFogChoice(base: number, round: number): void {
+    if (!this.choice) return;
+    try {
+      localStorage.setItem(this.fogChoiceKey(base, round), JSON.stringify(this.choice));
+    } catch { /* private mode or storage disabled: nothing more we can do */ }
+  }
+
+  private storedFogChoice(base: number, round: number):
+      { action: GameAction; salt: string } | null {
+    try {
+      const raw = localStorage.getItem(this.fogChoiceKey(base, round));
+      if (!raw) return null;
+      const c = JSON.parse(raw) as { action: GameAction; salt: string };
+      if (!c || typeof c.salt !== "string" || !c.action) return null;
+      return c;
+    } catch { return null; }
+  }
+
+  /**
+   * Whether a hidden-round choice may be taken yet.  Always, except in a
+   * client that holds stored hidden choices for this duel (so it was
+   * reloaded) and has not yet seen the relay: until it has, it does not
+   * know which of its messages are already out, and anything it sent could
+   * land on an ordinal it used before.
+   */
+  private hiddenInputReady(): boolean {
+    if (this.synced) return true;
+    try {
+      const prefix = `rog:duelchoice:${this.session.duelVisitId}:fog:${this.me}:`;
+      for (let i = 0; i < localStorage.length; i++)
+        if (localStorage.key(i)?.startsWith(prefix)) return false;
+    } catch { /* storage unavailable: nothing stored to resume either */ }
+    return true;
   }
 
   /** Reads back a sealed choice after a reload, if one was stored. */

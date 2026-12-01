@@ -47,10 +47,16 @@ function fogSession(): DungeonSession {
   return DungeonSession.createDuel(SEED, DEPTH, setups(), VISIT_ID, [], true);
 }
 
+/**
+ * Holds back delivery to one transport: a poll returns nothing from the
+ * first message (by relay index) that `blocked` names, so order is kept.
+ */
+interface Gate { blocked: (m: CoopMessage, index: number) => boolean; }
+
 /** In-memory relay: a shared log with per-transport cursors. */
 class MemoryRelay {
   log: CoopMessage[] = [];
-  transport(name: string): CoopTransport {
+  transport(name: string, gate?: Gate): CoopTransport {
     let cursor = 0;
     const relay = this;
     return {
@@ -60,12 +66,44 @@ class MemoryRelay {
       },
       async poll() {
         await sleep(1);
-        const out = relay.log.slice(cursor);
-        cursor = relay.log.length;
+        let end = relay.log.length;
+        if (gate)
+          for (let i = cursor; i < end; i++)
+            if (gate.blocked(relay.log[i], i)) { end = i; break; }
+        const out = relay.log.slice(cursor, end);
+        cursor = end;
         return out;
       },
     };
   }
+}
+
+/**
+ * localStorage for node, where there is none.  One for the whole test
+ * process, which holds BOTH seats, so it keeps only the hidden-round
+ * choices, whose keys name the participant.  An open round's key does not
+ * (one seat per browser profile), and sharing it let one seat's pumpDuel
+ * restore the other's choice and stall; the reloads below all happen in
+ * hidden stretches, and the open rounds after them need no stored choice.
+ */
+class MemoryStorage {
+  private m = new Map<string, string>();
+  get length(): number { return this.m.size; }
+  key(i: number): string | null { return [...this.m.keys()][i] ?? null; }
+  getItem(k: string): string | null { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string): void { if (k.includes(":fog:")) this.m.set(k, String(v)); }
+  removeItem(k: string): void { this.m.delete(k); }
+  clear(): void { this.m.clear(); }
+  keys(): string[] { return [...this.m.keys()]; }
+  snapshot(): Map<string, string> { return new Map(this.m); }
+  restore(s: Map<string, string>): void { this.m = new Map(s); }
+}
+const storage = new MemoryStorage();
+(globalThis as unknown as { localStorage: unknown }).localStorage = storage;
+
+function fogKind(a: unknown): string | null {
+  const w = a as { type?: unknown; kind?: unknown };
+  return w && w.type === "fog" ? String(w.kind) : null;
 }
 
 /** First step of a shortest walk from `from` to `to` over the terrain.
@@ -262,10 +300,419 @@ function liarsAreCaught(): void {
     st[1].pos = { x: 52, y: 34 };
   }), "differs at byte");
 
-  // Not covered here: a lie that produces NO contact (hiding, or a false
-  // position out of view).  Nothing opens that round, so nothing can catch
-  // it yet; it is caught by this same audit at the next opening, which
-  // replays every round of the stretch.
+  // A lie that produces NO contact (hiding, or a false position out of
+  // view) opens nothing that round: see liarWhoHidesIsCaughtLater.
+}
+
+/** A distinct salt per participant and round. */
+function saltFor(who: number, round: number): string {
+  return (who === 0 ? "a" : "b") + round.toString(16).padStart(31, "0");
+}
+
+/**
+ * directPair over several rounds: script[r] is [participant 0's action,
+ * participant 1's action] for hidden round r, played for as long as both
+ * still owe a choice.  With `lie`, participant 1 computes its round
+ * `lie.round` sets from `lie.at` instead of where it stands, then goes back
+ * to where its true walk put it and plays honestly after that.
+ */
+function directRounds(script: [GameAction, GameAction][],
+                      lie?: { round: number; at: { x: number; y: number } }) {
+  const sessions = [fogSession(), fogSession()];
+  const queues: FogWire[][] = [[], []];
+  const frauds: (string | null)[] = [null, null];
+  const closed = [false, false];
+  const st = [0, 1].map(i => new FogStretch(sessions[i], i as 0 | 1, {
+    send: w => { queues[1 - i].push(JSON.parse(JSON.stringify(w)) as FogWire); },
+    onClosed: () => { closed[i] = true; },
+    onFraud: r => { frauds[i] = r; },
+  }));
+  /** Rounds that ended with neither side opening. */
+  const quiet: number[] = [];
+  let played = 0;
+  for (let r = 0; r < script.length; r++) {
+    if (!st[0].needChoice || !st[1].needChoice) break;
+    played++;
+    let truth: { x: number; y: number } | null = null;
+    if (lie && lie.round === r) { truth = { ...st[1].pos }; st[1].pos = { ...lie.at }; }
+    st[1].choose(script[r][1], saltFor(1, r));
+    st[0].choose(script[r][0], saltFor(0, r));
+    for (let guard = 0; guard < 50 && (queues[0].length || queues[1].length); guard++)
+      for (let i = 0; i < 2; i++)
+        while (queues[i].length) st[i].onPeer(queues[i].shift()!);
+    if (truth) {
+      const w = sessions[1].hiddenWalkFrom(truth.x, truth.y, script[r][1]);
+      st[1].pos = { x: w[w.length - 1][0], y: w[w.length - 1][1] };
+    }
+    if (!st[0].isClosing && !st[1].isClosing) quiet.push(r);
+  }
+  return { sessions, frauds, closed, quiet, played };
+}
+
+/** A floor tile far from both spawns, out of anyone's sight. */
+function farTile(s: DungeonSession): { x: number; y: number } {
+  let best = { x: 0, y: 0 }, bestD = -1;
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      if (s.dungeon.getTile(x, y) !== Tile.Floor) continue;
+      const d = Math.min(Math.abs(x - 56) + Math.abs(y - 38), Math.abs(x - 51) + Math.abs(y - 34));
+      if (d > bestD) { bestD = d; best = { x, y }; }
+    }
+  return best;
+}
+
+/**
+ * The cheat that hides (spec section 7): participant 1 lies about where it
+ * stands in round 1, when participant 0's travel north honestly brings them
+ * into sight at sub-step 4.  The lie hides it, so neither side opens and
+ * play goes on, participant 0's travel uncut to the end of the corridor at
+ * (56,34).  In round 2 both wait there, in plain sight, so contact comes at
+ * sub-step 1, both open rounds 0 to 2, and participant 0's audit, which
+ * replays participant 1 from its true start, must name round 1.
+ */
+function liarWhoHidesIsCaughtLater(): void {
+  const north: GameAction = { type: "travel", dx: 0, dy: -1 };
+  const wait: GameAction = { type: "wait" };
+  const script: [GameAction, GameAction][] = [[wait, wait], [north, wait], [wait, wait]];
+
+  // Control: the same script with nobody lying.  Round 0 passes in the
+  // dark, round 1 ends in contact, and both write the two-round stretch.
+  const honest = directRounds(script);
+  if (honest.frauds[0] || honest.frauds[1] || !honest.closed[0] || !honest.closed[1])
+    throw new Error(`[fog-hider] control failed: ${honest.frauds.join(" / ")}`);
+  const hh = honest.sessions.map(s => settleLogHash(VISIT_ID, s.mergedLog));
+  if (hh[0] !== hh[1] || honest.sessions[0].mergedLog.length !== 12
+        || honest.quiet.join() !== "0")
+    throw new Error(`[fog-hider] control: ${honest.sessions[0].mergedLog.length} entries, `
+                    + `quiet rounds [${honest.quiet}], hashes ${hh[0] === hh[1] ? "agree" : "differ"}`);
+  console.log(`[fog-hider] control: round 0 dark, contact in round 1, both wrote `
+              + `${honest.sessions[0].mergedLog.length} entries, hash ${hh[0].slice(0, 12)}...`);
+
+  // A longer honest stretch through the same harness: two dark rounds,
+  // contact in the third, eighteen identical entries on both sides.
+  const longer = directRounds([[wait, wait], [wait, wait], [north, wait]]);
+  const lh = longer.sessions.map(s => settleLogHash(VISIT_ID, s.mergedLog));
+  if (longer.frauds[0] || longer.frauds[1] || !longer.closed[0] || !longer.closed[1]
+        || lh[0] !== lh[1] || longer.sessions[0].mergedLog.length !== 18)
+    throw new Error(`[fog-hider] three-round control failed: ${longer.frauds.join(" / ")}`);
+  console.log(`[fog-hider] control: rounds 0-1 dark, contact in round 2, both wrote 18 entries`);
+
+  const at = farTile(honest.sessions[0]);
+  const liar = directRounds(script, { round: 1, at });
+  if (!liar.quiet.includes(1))
+    throw new Error(`[fog-hider] the lie at ${at.x},${at.y} did not hide round 1's contact`);
+  if (liar.played !== 3 || liar.quiet.includes(2))
+    throw new Error(`[fog-hider] no later opening happened (quiet rounds [${liar.quiet}])`);
+  const reason = liar.frauds[0];
+  if (!reason)
+    throw new Error("[fog-hider] participant 0 accepted a stretch with a hidden lie in it");
+  if (!reason.startsWith("round 1:"))
+    throw new Error(`[fog-hider] caught, but not for round 1: "${reason}"`);
+  if (liar.closed[0] || liar.sessions[0].mergedLog.length !== 0)
+    throw new Error("[fog-hider] the honest side wrote the rounds anyway");
+  console.log(`[fog-hider] a lie from ${at.x},${at.y} hid round 1's contact, round 2 `
+              + `opened, caught (${reason})`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reloads in the middle of a hidden stretch                          */
+/* ------------------------------------------------------------------ */
+
+const NAMES = ["alice", "bob"];
+/** Hidden rounds both spend standing still before hunting, so the
+    stretch is several rounds long before anyone can meet. */
+const WAIT_ROUNDS = 3;
+
+interface Rig {
+  relay: MemoryRelay;
+  sessions: DungeonSession[];
+  runners: CoopRunner[];
+  gates: Gate[];
+  /** While set, `who` is not given a choice for hidden round `round`. */
+  block: { who: number; round: number } | null;
+  notes: string[];
+  reloading: boolean;
+  halted: boolean;
+}
+
+function rigRunner(rig: Rig, i: number): CoopRunner {
+  return new CoopRunner({
+    session: rig.sessions[i], me: i, names: NAMES,
+    transport: rig.relay.transport(NAMES[i], rig.gates[i]),
+    tickMs: 3600000, foeGraceMs: 3600000, pollMs: 5,
+    onChange: () => {},
+    onNote: (t, kind) => { if (kind === "warning") rig.notes.push(`${NAMES[i]}: ${t}`); },
+  });
+}
+
+function newRig(): Rig {
+  storage.clear();
+  const rig: Rig = {
+    relay: new MemoryRelay(), sessions: [fogSession(), fogSession()], runners: [],
+    gates: [{ blocked: () => false }, { blocked: () => false }],
+    block: null, notes: [], reloading: false, halted: false,
+  };
+  rig.runners = [0, 1].map(i => rigRunner(rig, i));
+  for (const r of rig.runners) r.start();
+  return rig;
+}
+
+/** The driver: wait out the first hidden rounds, then hunt. */
+async function driveRig(rig: Rig): Promise<void> {
+  const deadline = Date.now() + 120000;
+  while (!rig.halted && !rig.sessions.every(s => s.gameOver)) {
+    if (Date.now() > deadline) throw new Error("[fog-reload] the duel did not finish in time");
+    for (let i = 0; i < 2 && !rig.reloading; i++) {
+      const r = rig.runners[i];
+      if (r.fogProblem || !r.myChoicePending) continue;
+      const hr = r.hiddenRound;
+      if (rig.block && rig.block.who === i && hr === rig.block.round) continue;
+      r.submitLocal(hr !== null && hr < WAIT_ROUNDS ? { type: "wait" }
+                    : stepToward(rig.sessions[i], r.ownPosition, rig.runners[1 - i].ownPosition));
+    }
+    await sleep(5);
+  }
+}
+
+async function until(what: string, pred: () => boolean, ms = 30000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!pred()) {
+    if (Date.now() > end) throw new Error(`[fog-reload] timed out waiting for ${what}`);
+    await sleep(5);
+  }
+}
+
+/** Relay index of the first `kind` message from `from` (of `round`, if
+    given) at or after `start`, or -1. */
+function relayFind(rig: Rig, from: string, kind: string, round?: number, start = 0): number {
+  for (let i = start; i < rig.relay.log.length; i++) {
+    const m = rig.relay.log[i];
+    if (m.from !== from || fogKind(m.action) !== kind) continue;
+    if (round !== undefined && (m.action as unknown as { round: number }).round !== round) continue;
+    return i;
+  }
+  return -1;
+}
+
+function sentBy(rig: Rig, from: string): number {
+  return rig.relay.log.filter(m => m.from === from).length;
+}
+
+/**
+ * A page reload for participant `who`: the runner and its session are
+ * gone, storage survives (stop() clears the duel's choices, which a real
+ * reload does not, hence the snapshot), and a fresh client reads the relay
+ * from index 0.  `meddle` runs between, to change what storage holds.
+ */
+async function reload(rig: Rig, who: number, meddle?: () => void): Promise<void> {
+  rig.reloading = true;
+  const kept = storage.snapshot();
+  rig.runners[who].stop();
+  storage.restore(kept);
+  await sleep(20);                 // anything already in flight lands
+  meddle?.();
+  rig.sessions[who] = fogSession();
+  rig.runners[who] = rigRunner(rig, who);
+  rig.runners[who].start();
+  rig.reloading = false;
+}
+
+/** Plays the rest of the duel out and checks both clients agree. */
+async function finishRig(rig: Rig, label: string, driving: Promise<void>,
+                         rebuiltAt: string): Promise<void> {
+  await driving;
+  const quiet = Date.now() + 300;
+  while (Date.now() < quiet) await sleep(20);
+  for (const r of rig.runners) r.stop();
+
+  if (rig.notes.length) throw new Error(`[fog-reload] ${label}: warnings:\n  ` + rig.notes.join("\n  "));
+  const seen = new Set<string>();
+  for (const m of rig.relay.log) {
+    const k = `${m.from}/${m.n}`;
+    if (seen.has(k)) throw new Error(`[fog-reload] ${label}: ${k} was sent twice`);
+    seen.add(k);
+  }
+  const s = rig.sessions;
+  const hashes = s.map(x => settleLogHash(VISIT_ID, x.mergedLog));
+  const winners = s.map(x => x.duelWinner);
+  if (hashes[0] !== hashes[1])
+    throw new Error(`[fog-reload] ${label}: clients diverged\n  ${hashes[0]}\n  ${hashes[1]}`);
+  if (winners[0] !== winners[1] || winners[0] < 0)
+    throw new Error(`[fog-reload] ${label}: winners ${winners[0]} vs ${winners[1]}`);
+  const replay = DungeonSession.replayDuel(SEED, DEPTH, setups(), VISIT_ID, s[0].mergedLog, [], true);
+  if (replay.mergedLog.length !== s[0].mergedLog.length || replay.duelWinner !== winners[0])
+    throw new Error(`[fog-reload] ${label}: the log does not replay to the live outcome`);
+  console.log(`[fog-reload] ${label}: rebuilt ${rebuiltAt}; ${s[0].mergedLog.length}/`
+              + `${s[1].mergedLog.length} entries, winner ${winners[0]}/${winners[1]}, `
+              + `hash ${hashes[0].slice(0, 12)}..., replays`);
+  storage.clear();
+}
+
+/** Between two hidden rounds, three rounds ahead of the session. */
+async function reloadBetweenRounds(who: number): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  rig.block = { who, round: WAIT_ROUNDS };
+  const me = rig.runners[who];
+  await until("round 3", () => me.hiddenRound === WAIT_ROUNDS && me.myChoicePending
+              && relayFind(rig, "alice", "m3", WAIT_ROUNDS - 1) >= 0);
+  const before = sentBy(rig, NAMES[who]);
+  await reload(rig, who);
+  const back = rig.runners[who];
+  await until("the rebuild", () => back.hiddenRound === WAIT_ROUNDS && back.myChoicePending
+              && !back.hasPendingOwn);
+  if (sentBy(rig, NAMES[who]) !== before || rig.sessions[who].mergedLog.length !== 0)
+    throw new Error("[fog-reload] the rebuild sent or wrote something");
+  rig.block = null;
+  await finishRig(rig, `${NAMES[who]}, between rounds`, driving,
+                  `at hidden round ${WAIT_ROUNDS} with the session at round `
+                  + `${rig.sessions[who].roundIndex}`);
+}
+
+/** Participant 0 has sent its m1 and participant 1 has not answered. */
+async function reloadAfterOwnM1(): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  rig.block = { who: 1, round: WAIT_ROUNDS };
+  await until("alice's m1", () => relayFind(rig, "alice", "m1", WAIT_ROUNDS) >= 0);
+  const before = sentBy(rig, "alice");
+  await reload(rig, 0);
+  const back = rig.runners[0];
+  await until("the rebuild", () => back.hiddenRound === WAIT_ROUNDS && !back.myChoicePending
+              && !back.hasPendingOwn);
+  if (sentBy(rig, "alice") !== before) throw new Error("[fog-reload] the rebuild resent m1");
+  rig.block = null;
+  await finishRig(rig, "alice, m1 out and unanswered", driving,
+                  `with round ${WAIT_ROUNDS} sealed from storage`);
+}
+
+/** Participant 1 has sealed its choice; nothing of it has gone out, since
+    participant 0's m1 has not arrived. */
+async function reloadAfterSealingUnsent(): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  rig.block = { who: 0, round: WAIT_ROUNDS };
+  const bob = rig.runners[1];
+  await until("bob's choice", () => bob.hiddenRound === WAIT_ROUNDS && !bob.myChoicePending);
+  await reload(rig, 1);
+  const back = rig.runners[1];
+  await until("the rebuild", () => back.hiddenRound === WAIT_ROUNDS && !back.myChoicePending
+              && !back.hasPendingOwn);
+  rig.block = null;
+  await finishRig(rig, "bob, sealed but nothing sent", driving,
+                  `with round ${WAIT_ROUNDS} sealed from storage`);
+}
+
+/** Participant 1 has sent its m2 and participant 0's m3 is not in yet. */
+async function reloadBetweenM2AndM3(): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  rig.gates[1].blocked = m => m.from === "alice" && fogKind(m.action) === "m3"
+    && (m.action as unknown as { round: number }).round === WAIT_ROUNDS;
+  await until("bob's m2", () => relayFind(rig, "bob", "m2", WAIT_ROUNDS) >= 0
+              && relayFind(rig, "alice", "m3", WAIT_ROUNDS) >= 0);
+  const before = sentBy(rig, "bob");
+  await reload(rig, 1);
+  const back = rig.runners[1];
+  await until("the rebuild", () => back.hiddenRound === WAIT_ROUNDS && !back.myChoicePending
+              && !back.hasPendingOwn);
+  if (sentBy(rig, "bob") !== before) throw new Error("[fog-reload] the rebuild resent m2");
+  rig.gates[1].blocked = () => false;
+  await finishRig(rig, "bob, between m2 and m3", driving,
+                  `waiting on round ${WAIT_ROUNDS}'s m3`);
+}
+
+/**
+ * Contact, with one opening outstanding.  Bob is kept from seeing each of
+ * alice's m3 until it is clear whether an opening came with it; the first
+ * one that does is the contact round, so alice has opened and bob has not.
+ * Then either alice (her opening out, bob's outstanding) or bob (alice's
+ * opening waiting for him, his own not yet made) reloads.
+ */
+async function reloadWithOneOpening(who: number): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  let released = -1;
+  rig.gates[1].blocked = (m, i) => i > released && m.from === "alice" && fogKind(m.action) === "m3";
+  let contact = -1;
+  for (;;) {
+    await until("an m3 from alice", () => relayFind(rig, "alice", "m3", undefined, released + 1) >= 0);
+    const at = relayFind(rig, "alice", "m3", undefined, released + 1);
+    await sleep(40);
+    const open = relayFind(rig, "alice", "open");
+    if (open >= 0) {
+      contact = (rig.relay.log[at].action as unknown as { round: number }).round;
+      break;
+    }
+    released = at;
+  }
+  if (relayFind(rig, "bob", "open") >= 0) throw new Error("[fog-reload] bob opened through the gate");
+  const before = sentBy(rig, NAMES[who]);
+  await reload(rig, who);
+  const back = rig.runners[who];
+  await until("the rebuild", () => back.inHiddenStretch && back.hiddenRound === contact
+              && !back.myChoicePending && !back.hasPendingOwn);
+  if (sentBy(rig, NAMES[who]) !== before || rig.sessions[who].mergedLog.length !== 0)
+    throw new Error("[fog-reload] the rebuild sent or wrote something");
+  rig.gates[1].blocked = () => false;
+  await finishRig(rig, who === 0 ? "alice, her opening out and bob's outstanding"
+                                 : "bob, alice's opening waiting and his not made",
+                  driving, `at the contact in hidden round ${contact}`);
+}
+
+/**
+ * The negatives: a choice the relay shows was made is missing from storage
+ * ("missing"), or storage holds one that does not reproduce the m1 the relay
+ * holds ("altered": same action, another salt).
+ */
+async function reloadWithBadStoredChoice(how: "missing" | "altered"): Promise<void> {
+  const rig = newRig();
+  const driving = driveRig(rig);
+  rig.block = { who: 1, round: WAIT_ROUNDS };
+  await until("alice's m1", () => relayFind(rig, "alice", "m1", WAIT_ROUNDS) >= 0);
+  const before = sentBy(rig, "alice");
+  let dropped = 0;
+  await reload(rig, 0, () => {
+    for (const k of storage.keys())
+      if (k.includes(":fog:0:") && k.endsWith(`:${WAIT_ROUNDS}`)) {
+        if (how === "missing") storage.removeItem(k);
+        else {
+          const c = JSON.parse(storage.getItem(k)!) as { action: GameAction; salt: string };
+          storage.setItem(k, JSON.stringify({ action: c.action, salt: saltFor(0, 99) }));
+        }
+        dropped++;
+      }
+  });
+  if (dropped !== 1) throw new Error(`[fog-reload] expected one stored choice to change, found ${dropped}`);
+  const back = rig.runners[0];
+  await until("the refusal", () => back.fogProblem !== null);
+  await sleep(200);
+  rig.halted = true;
+  await driving;
+  for (const r of rig.runners) r.stop();
+  const problem = back.fogProblem!;
+  const want = how === "missing" ? [`hidden round ${WAIT_ROUNDS}`, "not in storage"]
+                                 : [`m1 of round ${WAIT_ROUNDS}`, "does not come out the same"];
+  if (!want.every(w => problem.includes(w)))
+    throw new Error(`[fog-reload] stopped, but as "${problem}"`);
+  if (sentBy(rig, "alice") !== before || rig.sessions[0].mergedLog.length !== 0)
+    throw new Error("[fog-reload] the client sent or wrote something without its choice");
+  if (back.myChoicePending) throw new Error("[fog-reload] the client still asks for a choice");
+  console.log(`[fog-reload] alice with her stored round ${WAIT_ROUNDS} ${how}: stopped, `
+              + `sent and wrote nothing (${problem})`);
+  storage.clear();
+}
+
+async function reloadsResume(): Promise<void> {
+  await reloadBetweenRounds(0);
+  await reloadBetweenRounds(1);
+  await reloadAfterOwnM1();
+  await reloadAfterSealingUnsent();
+  await reloadBetweenM2AndM3();
+  await reloadWithOneOpening(0);
+  await reloadWithOneOpening(1);
+  await reloadWithBadStoredChoice("missing");
+  await reloadWithBadStoredChoice("altered");
 }
 
 async function main(): Promise<void> {
@@ -274,7 +721,11 @@ async function main(): Promise<void> {
   await initPsi();
   liarsAreCaught();
   console.log("[fog-liar] ✓ OK");
+  liarWhoHidesIsCaughtLater();
+  console.log("[fog-hider] ✓ OK");
   await honestPairConverges();
+  await reloadsResume();
+  console.log("[fog-reload] ✓ OK");
 }
 
 main().catch(e => { console.error(String(e)); throw e; });
