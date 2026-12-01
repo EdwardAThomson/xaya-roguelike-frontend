@@ -264,8 +264,14 @@ let moves: MoveClient | null = null;
  *  no longer start in contact, and `travel` walks up to eight tiles in one
  *  direction as a single action (canonical "travel dx dy", compact
  *  "t<numpad digit>"). Both move the pinned duel parity vectors.
+ *  3: fog duels (backend SPEC_psi_fog_duels.md). The engine replays a
+ *  visit carrying `fog` with a clean arena, an out-of-sight spawn and
+ *  hidden rounds, pinned by the PARITY-FOG lines. Nothing changes for a
+ *  visit without the flag. The engine is all this client has so far: it
+ *  cannot yet PLAY a hidden round (no PSI exchange in the runner), so
+ *  joinableVisits hides fog duels until it can.
  */
-const CLIENT_RULES_VERSION = 2;
+const CLIENT_RULES_VERSION = 3;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
  *  2: asymmetric duel stakes (the host posts a floor, each side escrows its
  *  own amount, the pot is the sum, a void refunds each exactly what they
@@ -1294,6 +1300,10 @@ function joinableVisits(from: SegmentRef): JoinableVisit[] {
     if (v.status !== "open") continue;
     if (v.initiator === myName) continue;
     if (v.players >= v.max_players) continue;
+    // A fog duel needs the runner's hidden-round path, which is not built.
+    // Joining one now would play it as an open duel and have the
+    // settlement rejected after the fight, so it is not offered at all.
+    if (v.fog) continue;
     const t = targets.find(t => sameSeg(t.seg, v.segment));
     if (t) out.push({ visit: v, dir: t.dir });
   }
