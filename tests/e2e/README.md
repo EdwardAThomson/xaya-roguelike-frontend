@@ -43,9 +43,9 @@ Flows covered (each an entry in `ui.mjs`, easy to extend):
 | T6  | modal tabs switch (Inventory/Players/Help), Players tab lists the player, `?`/`I`/`M` keys, help + world-map toggles |
 | T2a | hub inventory: full-HP potion guard shows its message |
 | T4a | discover a frontier segment (provisional); cooldown message on a too-soon second discovery |
-| T3  | in-dungeon: modal equip is read-only, drink a potion from the modal raises HP |
 | T5  | pick up loot in a run (real `G` key), exit via a gate, loot persists into the bag; the survived run confirms the segment |
 | T2b | hub inventory: equip a bag item to its slot, then unequip |
+| T3  | in-dungeon: mid-run equip of banked bag gear from the modal is local and immediate, drink a potion from the modal raises HP |
 | T4b | free transit hub ↔ confirmed segment, landing on the other side of the gate, and back to the hub |
 | T7  | die in a dungeon → respawn at the hub with reduced HP |
 | T8  | a provisional segment shows on the map, then disappears when it is pruned (the discoverer forfeits the run that would have confirmed it) without a reload, and the rest of the map survives |
@@ -103,8 +103,8 @@ the frontend built (`npx tsc` → `dist/`), the xayax venv at
   proof well past anything the tests cover.
 - `npm run duel` — a full two-player duel through the real UI
   (`duel.mjs`): one player walks onto a gate, picks "Wait here for a
-  duel", types the largest stake the character can cover into the stake
-  field and then a floor of 1 into the minimum field, the challenger joins
+  duel", and on the one stake dialog types the largest stake the character
+  can cover, ticks every bag item and sets a floor of 1, the challenger joins
   from their own side of the same gate putting up only that floor, and they
   bump into each other until one falls. The run fails if the on-chain pot is
   simply twice the host's stake, so a silently matched join cannot pass for
@@ -120,7 +120,10 @@ the frontend built (`npx tsc` → `dist/`), the xayax venv at
   stack). It drives the real DOM because hosting a duel has no
   debug hook. Headed by default; env:
   `ROG_HEADLESS=1`, `ROG_URL`, `ROG_MAX_MIN` (default 12), `ROG_A` /
-  `ROG_B` to reuse existing characters (they need gold to stake).
+  `ROG_B` to reuse existing characters (they need gold to stake),
+  `ROG_VIDEO=<dir>` to record each player's browser to a `.webm` there,
+  `ROG_ONLY_DUEL=1` to stop after the fought-out duel and skip the stall
+  scenario.
 - `npm run duel:evil` — the adversarial duel suite (`duel_adversarial.mjs`):
   no browser, because a Playwright page runs honest code and cannot be made
   to lie. It opens with the stake cheats, each of which must open or join

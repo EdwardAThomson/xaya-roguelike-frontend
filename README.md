@@ -49,7 +49,7 @@ browser can keep serving a stale `dist/` module graph after a rebuild.
 
 ### Standalone mode
 
-Open the page, click **Play** on the title screen, then press N to start a local dungeon session. No backend needed.
+Open the page, click **Play** on the title screen, then press N to start a local dungeon session. No backend needed. Shift + a movement key travels: up to eight tiles in one action, stopping early on a wall, an item, or a monster coming into view.
 
 ### Connected mode (devnet)
 
@@ -104,25 +104,25 @@ intent retires itself if the target run closes or you leave the segment.
 A duel is hosted from the same gate dialog as a co-op run, and reaches the same
 segment, so both players still have to be standing next to it first.
 
-1. Player A steps onto the gate and picks **Wait here for a duel**, then names a
-   stake: a number field capped at what they actually hold, with quick picks for
-   nothing, a quarter, a half and all of it. A second field then sets the
-   **floor**, the least a challenger may put up (sent as `min_stake` on the `v`
-   move); it defaults to the host's own stake, which is the old matched-stakes
-   behaviour, and a stake of 0 skips the question. The stake leaves the purse
-   immediately and sits in escrow. Between the two, a picker offers every
-   stakeable **bag** row with what it is worth (`stake_items` on the `v` move),
-   with a running "gold + items = total" line, because the floor is measured
-   against that total. Equipped gear cannot be staked. When items are part of
-   the stake the floor defaults to half the total rather than all of it, since
-   matching a specific sword would make the duel unjoinable
+1. Player A steps onto the gate and picks **Wait here for a duel**, which opens
+   one stake screen. A gold field is capped at what they actually hold, with
+   quick picks for nothing, a quarter, a half and all of it. Below it, a grid of
+   every stakeable **bag** row shows what each is worth (`stake_items` on the
+   `v` move), with a running "gold + items = total" line, because the floor is
+   measured against that total. Equipped gear cannot be staked. The **floor**,
+   the least a challenger may put up (sent as `min_stake` on the `v` move), sits
+   on the same screen and follows the running total until the player edits it:
+   it defaults to the host's whole stake, which is the old matched-stakes
+   behaviour, or to half the total when items are part of the stake, since
+   matching a specific sword would make the duel unjoinable. It is hidden while
+   the stake is 0. The stake leaves the purse immediately and sits in escrow
 2. Player B walks to their own gate into that segment and sees the mode, the
    host's stake and the floor before joining; if they cannot cover the floor the
    choice is disabled and says what they hold, rather than a move the chain
-   would reject. Otherwise they name their **own** stake, from the floor up to
-   their whole purse (sent as `stake` on the `j` move), then pick bag rows to
-   add (`stake_items` on the `j` move); the floor is enforced on gold plus item
-   worth, so a player with no gold can still join with a sword. The picker names
+   would reject. Otherwise one screen takes their **own** stake, from the floor
+   up to their whole purse (sent as `stake` on the `j` move), and the bag rows
+   to add (`stake_items` on the `j` move); the floor is enforced on gold plus item
+   worth, so a player with no gold can still join with a sword. The screen names
    what the host put up, warns when winning would overflow the bag
    (`MAX_BAG_ROWS` in `src/config.ts`), and when short of the floor names the
    cheapest worn piece of gear that would cover the gap. Stakes need not match,
@@ -131,22 +131,33 @@ segment, so both players still have to be standing next to it first.
 3. Each round runs commit → reveal → apply: the player chooses once, at the
    commit step, and the client emits the reveal and then the sealed action as the
    opponent's messages arrive. The round is reseeded from both revealed salts,
-   so neither side can bias it. A player who stalls is carried by a fixed tick
-   that runs from the round opening. A key pressed outside the commit step is
+   so neither side can bias it. A player who stalls is carried by one of two
+   deadlines: once the opponent's commit has arrived, a short grace (about
+   0.6s) and then a wait is committed for them; while neither side has
+   committed, only a longer fallback tick (3s from the round opening) applies.
+   The client listens to the relay continuously, with the relay holding each
+   read open until a message arrives. A key pressed outside the commit step is
    held and committed as soon as the next round opens, instead of being dropped
    and replaced by a wait; it counts for one round only, not as a standing order
-4. Bump into your opponent to attack. Walking onto a gate opens **Leaving the
-   duel**, which spells out the cost of the only route out: conceding means the
-   opponent wins on the spot and takes the pot, and you take the ordinary death
-   outcome with your finds lost
+4. Bump into your opponent to attack. The host spawns on the gate mouth and
+   the challenger eight walking steps from it, so the duellists do not start in
+   contact; Shift + a movement key travels up to eight tiles in one action,
+   stopping once the opponent comes into view. Walking onto a gate only posts
+   a warning line; the **Leaving the duel**
+   dialog opens from the gate key or the sidebar's leave control, and spells
+   out the cost of the only route out: conceding means the opponent wins on the
+   spot and takes the pot, and you take the ordinary death outcome with your
+   finds lost
 5. Settlement is the co-op path with a duel claim: survival means *won*, the
    winner's gold includes the pot less the rake (`DUEL_RAKE_PERCENT`, 0 today)
    and their XP includes `DUEL_XP_BASE` (20) per level of the loser. Both
    constants in `src/game/settle.ts` mirror the GSP's `moveprocessor.hpp`; if
    they drift, every duel claim is rejected. The winner is banked as having
    survived without reaching a gate, so they are left standing in the arena:
-   the client keeps the arena's map, position and gates rather than dropping
-   to a generic room, and drops it once they leave that segment. The result
+   the finished run is discarded and a walkable between-runs body is rebuilt
+   from the segment's seed (its real map and gates, monsters and floor loot
+   cleared), standing on the tile the duel ended on. That tile is also saved
+   per segment in localStorage, so a refresh keeps the player there. The result
    screen says won/lost and names the pot taken, captured before settling
    because settlement clears the escrow
 
@@ -184,7 +195,7 @@ src/
     monsters.ts             12 monster templates scaled by depth
     items.ts                31 item definitions (weapons, armor, potions)
     overworld.ts            Segment graph layout (BFS from origin)
-    input.ts                Keyboard handler (WASD/arrows/hotkeys)
+    input.ts                Keyboard handler (WASD/arrows/hotkeys; Shift + move travels)
     rng.ts                  MT19937 (matches C++ std::mt19937)
     hash.ts                 SHA-256 (matches C++ HashSeed())
   render/
@@ -206,7 +217,7 @@ src/
     coop_test.ts            Two-runner convergence test over an in-memory relay (`npm test`)
     duel_test.ts            Two-client duel convergence test, each with its own secret salt, plus a refreshed client rebuilding the duel from the relay (`npm test`)
   ui/
-    modal.ts                Error/confirm/choice dialogs and the amount (stake) picker
+    modal.ts                Error/confirm/choice dialogs, the amount picker and the one-screen duel stake dialog
     overlay.ts              Overlay rendering
 tests/e2e/                  Headless Playwright harness + soak bots (see tests/e2e/README.md)
 dist/                       Compiled JS + source maps
@@ -253,7 +264,7 @@ All game-critical algorithms are verified to produce identical output in TypeScr
 | MT19937 RNG | `game/rng.ts` | `std::mt19937` | output sequence |
 | Dungeon gen | `game/dungeon.ts` | `dungeon.cpp` | 3200/3200 tiles |
 | Co-op session + settlement | `game/session.ts`, `game/settle.ts` | `dungeongame.cpp`, `moveprocessor.cpp` | pinned 2-player vectors incl. absent partner and compact proof form (`npm test`) |
-| Duels | `game/session.ts`, `game/combat.ts`, `game/settle.ts` | `dungeongame.cpp`, `combat.cpp`, `moveprocessor.cpp` | pinned duel vectors: fought out, concession, stall, commitment preimage, settle hash (`npm test`) |
+| Duels | `game/session.ts`, `game/combat.ts`, `game/settle.ts` | `dungeongame.cpp`, `combat.cpp`, `moveprocessor.cpp` | pinned duel vectors: fought out, concession, stall, commitment preimage, settle hash, spawn spacing, travel (`npm test`) |
 
 This ensures the browser can generate dungeons and record action logs that the GSP will accept during on-chain verification.
 

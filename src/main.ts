@@ -259,9 +259,11 @@ let moves: MoveClient | null = null;
  * lockstep with RULES_VERSION there whenever anything the REPLAY depends on
  * changes: a draw, an action, a seed derivation, an encoding, the duel
  * commitment preimage.
- *  2: minimal Phase 5.  Duel spawn spacing (participant i starts 8*i walking
- *  steps in from its entry anchor) and the `travel` action (up to 8 tiles
- *  in one action, compact code t<numpad>).
+ *  2: minimal Phase 5. A duel places participant i eight walking steps per
+ *  index from its entry anchor rather than on the anchor, so the duellists
+ *  no longer start in contact, and `travel` walks up to eight tiles in one
+ *  direction as a single action (canonical "travel dx dy", compact
+ *  "t<numpad digit>"). Both move the pinned duel parity vectors.
  */
 const CLIENT_RULES_VERSION = 2;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
