@@ -33,10 +33,19 @@
  * idea that duels exist.  What a duel does change is the local client's
  * job per round: the player chooses ONCE, at the commit step, and the
  * runner then emits the reveal and the action by itself.
+ *
+ * FOG DUELS (backend docs/SPEC_psi_fog_duels.md) add one thing: while the
+ * duellists are out of sight of each other the round's actions are not
+ * revealed, so they cannot go through the engine.  Those rounds are played
+ * by a FogStretch (net/fog.ts), whose messages ride the same ordinal
+ * streams as everything else but are handed to it instead of the engine.
+ * When the stretch closes it has written its rounds into the session, and
+ * the ordinary duel path above carries on from there.
  */
 
 import { DungeonSession, GameAction, duelCommitHash } from "../game/session.js";
 import { loadClaim } from "./moves.js";
+import { FogStretch, FogWire, isFogWire } from "./fog.js";
 
 /**
  * 16 bytes of randomness as lowercase hex: a duel round's salt (spec §2).
@@ -232,6 +241,18 @@ export class CoopRunner {
    */
   private intent: GameAction | null = null;
 
+  /* ---- Fog duel state (unused otherwise) ---------------------------- */
+
+  /** The hidden stretch being played, if the duel is in one. */
+  private stretch: FogStretch | null = null;
+  /**
+   * Why this client stopped playing a fog duel, if it did: the opponent
+   * was caught lying in an exchange or broke its protocol.  Once set this
+   * client plays no further hidden round and the session stays at the
+   * last opening, which is the last thing it will sign (spec section 6).
+   */
+  fogProblem: string | null = null;
+
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private graceTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
@@ -286,12 +307,74 @@ export class CoopRunner {
   /** True when every other active participant has sealed this round. */
   private foeHasCommitted(): boolean {
     const s = this.session;
+    const st = this.hidden();
+    if (st) return st.peerCommitted;
     const commits = s.roundCommits ?? [];
     for (let i = 0; i < this.names.length; i++) {
       if (i === this.me || !s.isPlayerActive(i)) continue;
       if (!commits[i]) return false;
     }
     return true;
+  }
+
+  /**
+   * The hidden stretch the duel is in, starting one when the session says
+   * the round about to be played is hidden.  Null in an open round, in
+   * any other kind of run, and once this client has stopped trusting the
+   * opponent.
+   */
+  private hidden(): FogStretch | null {
+    const s = this.session;
+    if (this.stretch && this.stretch.isClosed) this.stretch = null;
+    if (this.stretch) return this.stretch;
+    if (this.fogProblem !== null) return null;
+    if (!s.isDuel() || !s.isFog() || s.gameOver || !s.isRoundHidden()) return null;
+    if (!s.isPlayerActive(0) || !s.isPlayerActive(1)) return null;
+    this.stretch = new FogStretch(s, this.me as 0 | 1, {
+      send: w => this.sendFog(w),
+      onClosed: () => {
+        this.choice = null;
+        this.choiceRound = -1;
+        this.onNote("You are in sight of each other.", "info");
+      },
+      onFraud: reason => {
+        this.fogProblem = reason;
+        this.onNote(`Opponent broke the fog protocol: ${reason}`, "warning");
+      },
+    });
+    return this.stretch;
+  }
+
+  /** True while the duel is in a hidden stretch. */
+  get inHiddenStretch(): boolean { return this.hidden() !== null; }
+
+  /**
+   * Where this client's own player really stands.  During a hidden stretch
+   * that is not where the session has it: the session stands still at the
+   * last opening while the player walks on.
+   */
+  get ownPosition(): { x: number; y: number } {
+    const st = this.hidden();
+    if (st) return { x: st.pos.x, y: st.pos.y };
+    const p = this.session.players[this.me];
+    return { x: p.x, y: p.y };
+  }
+
+  /** The duel round being played: ahead of the session's in a stretch. */
+  private currentRound(): number {
+    const st = this.hidden();
+    return st ? st.round : this.session.roundIndex;
+  }
+
+  /** Ships one of this client's hidden-stretch messages.  It takes the
+      next ordinal of this client's stream like any other entry, but the
+      engine never sees it. */
+  private sendFog(wire: FogWire): void {
+    const n = this.mySent;
+    this.mySent = n + 1;
+    this.consumed[this.me] = n + 1;
+    this.outbox.push({ n, action: wire as unknown as GameAction });
+    void this.flush();
   }
 
   /** A duel keypress held for the next round's commit window, if any. */
@@ -467,6 +550,15 @@ export class CoopRunner {
       if (m.n < this.consumed[idx]) continue;      // already applied (own echo, replay)
       if (idx === this.me) {
         if (m.n < this.mySent) continue;           // own, already queued/applied
+        if (isFogWire(m.action)) {
+          // A reload in the middle of a hidden stretch.  Rebuilding the
+          // stretch from the relay is not implemented, and guessing would
+          // put a wrong position into the next exchange, so stop here.
+          this.fogProblem = "this client was reloaded during a hidden stretch";
+          this.onNote("Reloaded during a hidden stretch: this duel cannot "
+                      + "be resumed from here.", "warning");
+          continue;
+        }
         // Own action seen only via the relay: a reload.  Adopt it.
         this.mySent = m.n + 1;
       } else if (this.otherQueuedAt === null) {
@@ -488,12 +580,34 @@ export class CoopRunner {
   private drain(): void {
     const s = this.session;
     while (!s.gameOver) {
+      // A hidden stretch takes the opponent's stream instead of the engine.
+      const st = this.hidden();
+      if (st || this.fogProblem !== null) {
+        if (!st) break;
+        const foe = 1 - this.me;
+        const fn = this.consumed[foe];
+        const wire = this.queues[foe].get(fn);
+        if (!wire) break;
+        if (!isFogWire(wire)) {
+          this.fogProblem = "an open-round entry arrived during a hidden stretch";
+          this.onNote(`Opponent broke the fog protocol: ${this.fogProblem}`, "warning");
+          break;
+        }
+        if (!st.onPeer(wire)) break;
+        this.queues[foe].delete(fn);
+        this.consumed[foe] = fn + 1;
+        continue;
+      }
+
       const actor = s.nextActor;
       const n = this.consumed[actor];
       const action = this.queues[actor].get(n);
       if (!action) break;
       this.queues[actor].delete(n);
       this.consumed[actor] = n + 1;
+      // A hidden-stretch message outside a hidden stretch: one the opening
+      // overtook.  It carries nothing the open duel needs.
+      if (isFogWire(action)) continue;
       if (!s.processActionBy(actor, action)) {
         // Invalid by the time its turn came: deterministic substitution
         // (both clients do exactly this on the same state).
@@ -529,6 +643,8 @@ export class CoopRunner {
   get phaseLabel(): "choose" | "waiting for opponent" | "revealing" | "-" {
     const s = this.session;
     if (!s.isDuel() || s.gameOver) return "-";
+    const st = this.hidden();
+    if (st) return st.needChoice ? "choose" : "waiting for opponent";
     if (s.phase === "commit")
       return this.choiceRound === s.roundIndex ? "waiting for opponent" : "choose";
     if (s.phase === "reveal") return "revealing";
@@ -538,6 +654,9 @@ export class CoopRunner {
   /** True when the duel is waiting for this player to choose a move. */
   get myChoicePending(): boolean {
     const s = this.session;
+    const st = this.hidden();
+    if (st) return st.needChoice;
+    if (this.fogProblem !== null) return false;
     return s.isDuel() && !s.gameOver && s.isPlayerActive(this.me)
       && s.phase === "commit" && this.choiceRound !== s.roundIndex;
   }
@@ -550,6 +669,20 @@ export class CoopRunner {
    */
   private commitChoice(action: GameAction): boolean {
     const s = this.session;
+    // In a hidden round the commitment travels with the first PSI flight
+    // rather than as an entry of its own, and the stretch sends it.
+    const st = this.hidden();
+    if (st) {
+      if (!st.needChoice) return false;
+      const sealed = { action, salt: randomSaltHex() };
+      this.choice = sealed;
+      this.choiceRound = st.round;
+      this.saveChoice(st.round);
+      const ok = st.choose(sealed.action, sealed.salt);
+      this.drain();
+      return ok;
+    }
+    if (this.fogProblem !== null) return false;
     if (s.phase !== "commit") return false;
     if (this.choiceRound === s.roundIndex) return false;   // already sealed
 
@@ -577,6 +710,14 @@ export class CoopRunner {
   private pumpIntent(): void {
     const s = this.session;
     if (!s.isDuel() || s.gameOver || this.intent === null) return;
+    const st = this.hidden();
+    if (st) {
+      if (!st.needChoice) return;
+      const held = this.intent;
+      this.intent = null;
+      this.commitChoice(held);
+      return;
+    }
     if (s.phase !== "commit" || this.choiceRound === s.roundIndex) return;
     if (!s.isPlayerActive(this.me)) { this.intent = null; return; }
 
@@ -595,6 +736,9 @@ export class CoopRunner {
     const s = this.session;
     if (!s.isDuel() || s.gameOver) return;
     if (!s.isPlayerActive(this.me)) return;
+    // A hidden round has no reveal or action entry to emit: the stretch
+    // opens them all at once when the duellists come into sight.
+    if (this.hidden() || this.fogProblem !== null) return;
     if (this.hasPendingOwn || s.nextActor !== this.me) return;
     // A reload loses the in-memory salt, and the commitment for this round is
     // already on the wire: without the salt no reveal can ever open it and the
@@ -667,8 +811,9 @@ export class CoopRunner {
     const s = this.session;
     if (s.gameOver || !s.isPlayerActive(this.me)) return;
 
-    if (this.tickRound !== s.roundIndex) {
-      this.tickRound = s.roundIndex;
+    const round = this.currentRound();
+    if (this.tickRound !== round) {
+      this.tickRound = round;
       this.tickStartedAt = Date.now();
       this.foeCommittedAt = null;
       return;

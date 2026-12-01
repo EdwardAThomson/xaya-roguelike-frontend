@@ -5,7 +5,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "tsc && node dist/game/parity_test.js && node dist/net/coop_test.js && node dist/net/duel_test.js",
+    "test": "tsc && node dist/game/parity_test.js && node dist/net/coop_test.js && node dist/net/duel_test.js && node dist/psi/psi_test.js && node dist/net/fog_test.js",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:ui": "node tests/e2e/ui.mjs",
     "agent": "node tests/e2e/agent.mjs",
@@ -33,5 +33,10 @@
   "devDependencies": {
     "playwright": "^1.61.1",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@noble/curves": "2.2.0",
+    "@noble/hashes": "2.2.0",
+    "libsodium-wrappers-sumo": "0.8.4"
   }
 }

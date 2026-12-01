@@ -1,0 +1,679 @@
+{
+ "comment": "PSI flight vectors from PSI_Cpp tools/psi_vectors (worktree branch freeze-line-format off b7939f4). Fog inputs built by an independent Python implementation of SPEC_psi_fog_duels section 4a/4b. Bodies and element lists longer than digest_over are pinned by SHA-256 (listDigest = SHA-256 over LE32(len(e)) || e).",
+ "scenario": {
+  "visitId": 4242,
+  "salts": [
+   "000102030405060708090a0b0c0d0e0f",
+   "f0e1d2c3b4a5968778695a4b3c2d1e0f"
+  ],
+  "sightRadiusAtK": "3 + (k % 6), open 80x40 field, both duellists",
+  "positions": {
+   "7": [
+    [
+     [
+      11,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      13,
+      10
+     ],
+     [
+      14,
+      10
+     ],
+     [
+      15,
+      10
+     ],
+     [
+      16,
+      10
+     ],
+     [
+      17,
+      10
+     ],
+     [
+      18,
+      10
+     ]
+    ],
+    [
+     [
+      27,
+      10
+     ],
+     [
+      26,
+      10
+     ],
+     [
+      25,
+      10
+     ],
+     [
+      24,
+      10
+     ],
+     [
+      23,
+      10
+     ],
+     [
+      22,
+      10
+     ],
+     [
+      21,
+      10
+     ],
+     [
+      20,
+      10
+     ]
+    ]
+   ],
+   "8": [
+    [
+     [
+      6,
+      30
+     ],
+     [
+      5,
+      30
+     ],
+     [
+      6,
+      30
+     ],
+     [
+      5,
+      30
+     ],
+     [
+      6,
+      30
+     ],
+     [
+      5,
+      30
+     ],
+     [
+      6,
+      30
+     ],
+     [
+      5,
+      30
+     ]
+    ],
+    [
+     [
+      70,
+      6
+     ],
+     [
+      70,
+      7
+     ],
+     [
+      70,
+      8
+     ],
+     [
+      70,
+      9
+     ],
+     [
+      70,
+      10
+     ],
+     [
+      70,
+      11
+     ],
+     [
+      70,
+      12
+     ],
+     [
+      70,
+      13
+     ]
+    ]
+   ]
+  },
+  "realSightCounts": {
+   "7": [
+    748,
+    748
+   ],
+   "8": [
+    732,
+    748
+   ]
+  },
+  "psiSeeds": {
+   "7": [
+    "568dc13ea4f895874177f3ae228d2a9301b8aa8a546b9f18bf94625adef5c575",
+    "0c279d60fca09d0b8dae6b03cadc4b48f2e22470b32ecdde2d1b0d14828be337"
+   ],
+   "8": [
+    "02751134de34fe22296e8825269ec9ba614a2a68a03ede7fd2d2caf6bea129ea",
+    "784b154a069ca3ea14869f42ef644eb9e740b98cefe7597039140b652e01dcfa"
+   ]
+  },
+  "elementExample": "rog-psi-elem-v1\n4242\n7\n5\n12\n10",
+  "paddingExample": "rog-psi-pad-v1\n4242\n7\n0"
+ },
+ "cases": {
+  "small_dir0_match": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 0,
+   "bobSeed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "aliceSeed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "bobElements": [
+    "apple",
+    "banana",
+    "cherry",
+    "date",
+    "elderberry"
+   ],
+   "aliceElements": [
+    "banana",
+    "fig",
+    "banana",
+    "elderberry"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "238d60c6442f34c8e35772d16fa3b150f8568aaefdf7462ca7a93d70f5f46d8b",
+    "bobSubseedRole1": "36858f94ab992d157fc1dfedb26a4b259169d2e1370e329362b6bcc84d40a5b8",
+    "aliceSubseedRole0": "e4b046b70ab1544899a7821046cac78c8735c8bd59ad2b5ef5ca945b3a3089d8",
+    "aliceSubseedRole1": "7091a1ece03c70939bc231e6bece7141d190c13ad57b65f57203f4b6680b78e7",
+    "bobScalar": "bbedb1de7116a1073171b5b97ad4b9a9f7568aaefdf7462ca7a93d70f5f46d0b",
+    "aliceChain": [
+     "be3b5bd621d802e0f1ccabfbed1724f7bf4b4ee779a0435075bfb9edbabe2a40",
+     "2fa5a156ebddaade8a5131164dd812332e969cb4a2bd7daf9f65eb54c96b5ff0",
+     "035ff5f7cb7f5c3a23e31f68b5363612643282d2b1d96b32880d7267a3e5962a"
+    ],
+    "aliceBlindingScalars": [
+     "0aec8362b84bb97f9859cd6f7330a8a3bf4b4ee779a0435075bfb9edbabe2a00",
+     "4c3a3ae45f0f97b5fb20af89413402fa2c969cb4a2bd7daf9f65eb54c96b5f00",
+     "29b7093e97b9378a76a93022f84278e8633282d2b1d96b32880d7267a3e5960a"
+    ],
+    "hashToGroup": [
+     {
+      "element": "apple",
+      "point": "248366afb6c8191de4cd5bed8348da7c79c4f76c22e23548e66d3f14d18f9f45"
+     },
+     {
+      "element": "banana",
+      "point": "c6875e7f5020e01537f6429450fe4ef90dca1de127e45e582cc303c87dac2312"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "f2260a8fec8bedecfe8b2848ddfaa5e4dee56f7533027ce6d6c5f1fd38cad777",
+     "h2Key": "b84a575f39df5aa60dc053769f34561e8acb1b85e5f0ec38b6d8ea7ea7b9b391",
+     "tag": "52994d6301c0fe2e39adf2c4cd3a464f6b6271aa71a3ef26ea207b0725e807ad"
+    }
+   },
+   "bobTagMessage": {
+    "length": 224,
+    "sha256": "e7df8bc902b48096a9b53185a4be84e254652b46f1956512fd845f7e943aaea2",
+    "body": "T 5\nUplNYwHA_i45rfLEzTpGT2ticapxo-8m6iB7ByXoB60\nb1SJ1SyFcrR7VwG13Vk64Froidu7tuj4SJQrsTNJk3I\nru9zcvXwZ6VNqJJiIupOGdZe_5jOWscCfdIdRjXnO7I\nlSTlX_Ocv2F1KGvbap-l8J4lnh5jw9JpPeeFRWMfmw8\nl10Hcp3Iw2BRL-eGL1eccXjcoENcO4Axf6jGmU1KUTg\n"
+   },
+   "aliceBlindedMessage": {
+    "length": 180,
+    "sha256": "2830240f81b9d785436675b7e955fc677eb846203dfcbd7c783b58cebbbea278",
+    "body": "A 4\n7mZ6qpqY9TLrCP9zuLE_M4XBsJXaWf3jd3Zw4eboBR0\n5m7w-ZRZ_9qFSmDmphmOTGBbOo9sG_A8tidUd0nQmDY\n1EwdpaMo-45DNdzkXDkmXJIpuv8TPi93c3hVhppT1UU\nHvYzqmEPGxR6cVGfcWPPdKuCdEboCFvDKgD-1ECWTXg\n"
+   },
+   "bobTransformedMessage": {
+    "length": 180,
+    "sha256": "7e1a50dd6a1b949e91fdc0fa81771d6b17cf9954c0e30d9353bc24604c849962",
+    "body": "R 4\n1PaKtzjUTBRTiAQutiTAlJNN3zcH6jf5U4iyFw6KkEY\nIpqNzovWfxfSTx1TGeeLjguhGwLx55MASXHuv6Q17Bk\nEmq_ecGtmwLRzX1Z4In9gLmkFGUOcUTiZMpFtJpskE0\nYpLTBcjohylTy7DhM66m_OsfP3iPCXSEYqZqa3XNSAM\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": [
+    {
+     "index": 0,
+     "element": "banana"
+    },
+    {
+     "index": 3,
+     "element": "elderberry"
+    }
+   ]
+  },
+  "small_dir1_empty": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 1,
+   "bobSeed": "abababababababababababababababababababababababababababababababab",
+   "aliceSeed": "abababababababababababababababababababababababababababababababab",
+   "bobElements": [
+    "x1",
+    "x2",
+    "x3"
+   ],
+   "aliceElements": [
+    "y1",
+    "y2"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "9678aff18a2ac30769ed8bc69dccbc56ce3fd53adc2e39170429b0893c7d62e6",
+    "bobSubseedRole1": "aaec98f34b572e2f86d22c2132c55990449c4413677d183adf189369f2f4df56",
+    "aliceSubseedRole0": "9678aff18a2ac30769ed8bc69dccbc56ce3fd53adc2e39170429b0893c7d62e6",
+    "aliceSubseedRole1": "aaec98f34b572e2f86d22c2132c55990449c4413677d183adf189369f2f4df56",
+    "bobScalar": "a0e13ddc19bfc136b05901dd70228b32cd3fd53adc2e39170429b0893c7d6206",
+    "aliceChain": [
+     "ab11b20e0e1f168b0353e146482af5948cede1e4fbb53967c449aebb8bef31af",
+     "1dd71bc437903fbd8cebd01754fc1121e8d138e5576ff9a93ef8b6769e1a667a",
+     "b90bb30545a692fe4f8fe28c0208c8c4fe808ee7046a5ea247d8e304042c2d2c"
+    ],
+    "aliceBlindingScalars": [
+     "69ca176d06405e1aa43235e995673fc48bede1e4fbb53967c449aebb8bef310f",
+     "a20b63397fdabe54b0a10ba33d27f98ee7d138e5576ff9a93ef8b6769e1a660a"
+    ],
+    "hashToGroup": [
+     {
+      "element": "x1",
+      "point": "c226470f8614b259658a443adbc7401f5513fe306ad2556f2c9a3b97ea65105f"
+     },
+     {
+      "element": "y1",
+      "point": "04fc308942222862f07115b178b6ea4bb244fceef7a0c1060acb55961e633c19"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "50627ac77ea3c46ad9be3b309659bf8757a0f908a95a225e6b3b7d4b21624e5b",
+     "h2Key": "0ee7c0312bd37026ab3f05e9fbd4094d66d7fb2a72a62ab5113c38771d6159d4",
+     "tag": "034d2675096fa5e80de81321aea42c99caacb0326a0c7897f74e8cb9e2576083"
+    }
+   },
+   "bobTagMessage": {
+    "length": 136,
+    "sha256": "b99809677de513cc58788eb296054344042c9ce33215c647c52d154b974c38f6",
+    "body": "T 3\nA00mdQlvpegN6BMhrqQsmcqssDJqDHiX906MueJXYIM\nUt1aEPJ6PYqwoSFQcDR0j2vdA_q3ioR-SmrjSDOKqLI\nR9TvUk1o8jaRbZCYLMHd_THaTKAOTyp1SXjhibux9u0\n"
+   },
+   "aliceBlindedMessage": {
+    "length": 92,
+    "sha256": "344f2fc7a66598ee0fd4b5a643c6999085ead4346dbf6291e6585a1ef74f7025",
+    "body": "A 2\nZNRIQOC77mjb_LX2x5OK2W2XJnrzz-mf0IZKqIjVDgw\n-IZkmTcpfI0SpTfDMbec4frlyUyZi_k2ZPTWNkZ5T1c\n"
+   },
+   "bobTransformedMessage": {
+    "length": 92,
+    "sha256": "7d1b07e1c3c64cad84b291d85be51eff6bb857977c82d4c60631fe93ccab9911",
+    "body": "R 2\nMpXnMFSHyK_sy3ZDoDIwpt6ynn-cDoBW0D48JMhQKGM\n-M8XfEufyM3XDn-pC0e7G6byGmpXbqOTJlg9rIsO604\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": []
+  },
+  "small_dir0_empty_bob": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 0,
+   "bobSeed": "0000000000000000000000000000000000000000000000000000000000000000",
+   "aliceSeed": "0000000000000000000000000000000000000000000000000000000000000000",
+   "bobElements": [],
+   "aliceElements": [
+    "lonely\nelement",
+    "another"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "f023e655bb4a5d84d03f87f588a837f6e5b3fb3ff53407fedda7e9d72a119b5b",
+    "bobSubseedRole1": "37b41b21e653d562b5d4f40e1d144e5e4e6390681285c2a240e0e013dbf5c5b0",
+    "aliceSubseedRole0": "f023e655bb4a5d84d03f87f588a837f6e5b3fb3ff53407fedda7e9d72a119b5b",
+    "aliceSubseedRole1": "37b41b21e653d562b5d4f40e1d144e5e4e6390681285c2a240e0e013dbf5c5b0",
+    "bobScalar": "4f001985375b01cca02fb1c62fc7dc8de5b3fb3ff53407fedda7e9d72a119b0b",
+    "aliceChain": [
+     "4d9568988b2200e649e7e7b13ccf65c688c7970c6c9afd30fd42a2d09d80231e",
+     "243fcbcc27d3cceb5438d70980b0bb0c5416054096709088edaf09c83a8c1568",
+     "0afe56fa839e302e7254e1e7ff83c468810487df57a2c942cf34ba60594d5045"
+    ],
+    "aliceBlindingScalars": [
+     "60c1723b71bfed8d734af00e5ed586b188c7970c6c9afd30fd42a2d09d80230e",
+     "9647089f89805edb4e8b093848d5818f5316054096709088edaf09c83a8c1508"
+    ],
+    "hashToGroup": [
+     {
+      "element": "lonely\nelement",
+      "point": "da4e7b44b835cc4fd0d2025cf34ef93f71f17867df9ba5e3ee4ff9f64c9e0253"
+     }
+    ]
+   },
+   "bobTagMessage": {
+    "length": 4,
+    "sha256": "e047c9ce342a2a8abd86e6448d78bd9d4e7891e022be01dc7ce12ec3c9531f0d",
+    "body": "T 0\n"
+   },
+   "aliceBlindedMessage": {
+    "length": 92,
+    "sha256": "9a648e999ef1d5013710a1df0d1e0999f28c25e57df9e4e8bf02fc3380025a06",
+    "body": "A 2\nKi8QbbkE4k_8XhrfE-ZbB3lx9cnEQrfrZOCeYOCwQjU\naoi8gN7q_HytTAgVbDjcYRlcHsZnFmwd356WUyc0MSU\n"
+   },
+   "bobTransformedMessage": {
+    "length": 92,
+    "sha256": "12697d9bb4767fd5cf3c46b9a74207d7cdd5348bb54223e151abff1171ace8b1",
+    "body": "R 2\nbmv1DUiAdyWMHo8FvMrptLrWyuP7ZQZOWzfE2pgbjSI\nOLrl8HAQx8WJ0h6OZHC8rPtMdtZmreubUgxe_FgOrnI\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": []
+  },
+  "round7_dir0": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 0,
+   "bobSeed": "0c279d60fca09d0b8dae6b03cadc4b48f2e22470b32ecdde2d1b0d14828be337",
+   "aliceSeed": "568dc13ea4f895874177f3ae228d2a9301b8aa8a546b9f18bf94625adef5c575",
+   "bobElements": {
+    "count": 1576,
+    "listDigest": "cad9bc8e0eb2605ff9ab65f0613021a76c34e415ba5ea90330e8fe82c068e5fa"
+   },
+   "aliceElements": [
+    "rog-psi-elem-v1\n4242\n7\n1\n11\n10",
+    "rog-psi-elem-v1\n4242\n7\n2\n12\n10",
+    "rog-psi-elem-v1\n4242\n7\n3\n13\n10",
+    "rog-psi-elem-v1\n4242\n7\n4\n14\n10",
+    "rog-psi-elem-v1\n4242\n7\n5\n15\n10",
+    "rog-psi-elem-v1\n4242\n7\n6\n16\n10",
+    "rog-psi-elem-v1\n4242\n7\n7\n17\n10",
+    "rog-psi-elem-v1\n4242\n7\n8\n18\n10"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "252c5b9f1b6517d70f12ad47fe1f508016a554a58583d0c58005d9c633647189",
+    "bobSubseedRole1": "be5501ff79adfb0c6ed936150daa4b2ed395f71c45f1785dc76c8086472eb3fd",
+    "aliceSubseedRole0": "6bab1c542285729ff5f5f007c0f3fbb5395dc8672fa1e91e46a1ae36aedf71d6",
+    "aliceSubseedRole1": "72ca178bb7039b725e70802e766e74472f781db9cb6da96af6865853a8369d2b",
+    "bobScalar": "bd8cacb7484c84165d2bf02f095158d915a554a58583d0c58005d9c633647109",
+    "aliceChain": [
+     "21ab453bc489ed0fd0dafece1dc06a42b50219141e6e0b0d40febfe2dd8ac105",
+     "87bcb35dafd8785d98e680f5d65f7b78cd625e20c67ea29c5a92bf47012548c5",
+     "4f1447e070f088af85f5bbb88902fb49e871270ec15ce618fc381c9c8d953d3d"
+    ],
+    "aliceBlindingScalars": [
+     "21ab453bc489ed0fd0dafece1dc06a42b50219141e6e0b0d40febfe2dd8ac105",
+     "6bcd2d0273339c3c8c8ce55167a9077ecc625e20c67ea29c5a92bf4701254805",
+     "889865c921c751a7021fd5cfed145e0be871270ec15ce618fc381c9c8d953d0d"
+    ],
+    "hashToGroup": [
+     {
+      "element": "rog-psi-elem-v1\n4242\n7\n1\n23\n10",
+      "point": "aa98e620758c84418a783058defa504e16376df86b4349f3fb6d3f8e4714134b"
+     },
+     {
+      "element": "rog-psi-elem-v1\n4242\n7\n1\n11\n10",
+      "point": "3e4cc600a9b47916fceaad77c24244c4c7a6662235378301a62a5bffe6a94f59"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "78085ce24ce3e29ca09ff2cf861768383290ebec25e09b44bb71e94d2c46fc40",
+     "h2Key": "c313be75d6f2d79c4eb07f3025cc2317f22e1c05857f4344f64955d149fd3a00",
+     "tag": "ae6f543e7600e7de88945cf364b1dc5625e0a77bd923f8c363f309369aa28282"
+    }
+   },
+   "bobTagMessage": {
+    "length": 69351,
+    "sha256": "3752b10b89e2836bf234b6e73091bb0d43ece35a8c4cf24132166929637fa868"
+   },
+   "aliceBlindedMessage": {
+    "length": 356,
+    "sha256": "391e2b67218260732a9c800827165ac67dd32a786e4a5aedfcdb6c53fe7e9dce",
+    "body": "A 8\nwAuG_bj-o-_TPAzR7_QumHXxOtEs9inrVmYmPMWOB3o\nInMnBChGWjtHKsWIRa5NwQJ3v3lAvdc38gqiGA-rPjI\noKD_oqLWLoi3nN3eFpL6ZP2-djPu3Z73xE8V7305-38\ncunrb4O7CwxN-uUpZ9lK_2C7ed31HlmVse09nCaGxTY\nFGxujQRtjK2cRLn59xFsJ2b4fdabyZtWuR86deYQEAY\npqC3qN2jPPfLBZqNIwmpt-D-A85EkcRWrslwe-jozy8\nlrAjXCC8B-PWyNHbavTmFTQEba_R6vbvzPsPSscoK1A\nyDnDDEbmZSJpD6ZjaOQexp1bvaQZNPrHLu2aGxG2yWE\n"
+   },
+   "bobTransformedMessage": {
+    "length": 356,
+    "sha256": "b29b53f5e6d6734357f76cac5d0c887fd8c46accb9b7c286677b61118e787397",
+    "body": "R 8\nvvXQC46qhFq6ooBfqqDZDs-d3nw8KduRzVTxxyxszCQ\nZvJ07GbZ1rS7mcmsyQRPPEV8j66iJAapW_W5_U_SVQk\nKp3wGQjVVK1KwIwKLQlffzhXMUp5q9VJyCQbYXIQ_DY\noBDaO6RZfr4ivitKJKZ9ACEuuKN3WIOQcT-n9babGmQ\nZMvjDEH24l1HMAEhzjEwHDYVfxxHakSrcp2weqM84g4\n9tKwUfTJyBh9JNxWc7NFxuZFBDSXjydgEUIRJNqd3gI\nnOoFdcHMBN-C7GulRV6gA-2e0pxTbB_e57zAwfrEvA0\nMr8RD5rdLXE868gst33VX-lCBUp-HKQhYKHYVO8rGlY\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": [
+    {
+     "index": 4,
+     "element": "rog-psi-elem-v1\n4242\n7\n5\n15\n10"
+    },
+    {
+     "index": 6,
+     "element": "rog-psi-elem-v1\n4242\n7\n7\n17\n10"
+    },
+    {
+     "index": 7,
+     "element": "rog-psi-elem-v1\n4242\n7\n8\n18\n10"
+    }
+   ]
+  },
+  "round7_dir1": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 1,
+   "bobSeed": "568dc13ea4f895874177f3ae228d2a9301b8aa8a546b9f18bf94625adef5c575",
+   "aliceSeed": "0c279d60fca09d0b8dae6b03cadc4b48f2e22470b32ecdde2d1b0d14828be337",
+   "bobElements": {
+    "count": 1576,
+    "listDigest": "de63e2cf4fdab06d6e17990cf8a8fbf5b2a693763cdd1b9adc88da52f087f500"
+   },
+   "aliceElements": [
+    "rog-psi-elem-v1\n4242\n7\n1\n27\n10",
+    "rog-psi-elem-v1\n4242\n7\n2\n26\n10",
+    "rog-psi-elem-v1\n4242\n7\n3\n25\n10",
+    "rog-psi-elem-v1\n4242\n7\n4\n24\n10",
+    "rog-psi-elem-v1\n4242\n7\n5\n23\n10",
+    "rog-psi-elem-v1\n4242\n7\n6\n22\n10",
+    "rog-psi-elem-v1\n4242\n7\n7\n21\n10",
+    "rog-psi-elem-v1\n4242\n7\n8\n20\n10"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "81cb869ae044a642b079b0344fd9c6a5c6c698d600e936ea35fe2dd1b6d13522",
+    "bobSubseedRole1": "6678b98c5d5b942194b592178e083a5ef911e3dedbdc4ce1ac66182d05cb65e9",
+    "aliceSubseedRole0": "cbf80ebd9a345421ff2217679c797ee5a98f716d25c3a0af924d1a439069d697",
+    "aliceSubseedRole1": "a4ace74b1008e21011137126de8dc3950dc8b79411d1c6af3c6c5d1f47c0143a",
+    "bobScalar": "a7239be0ab7e81920340c1ee91e5087cc6c698d600e936ea35fe2dd1b6d13502",
+    "aliceChain": [
+     "4b83a8bdb901ac5a7deb146a32b9d37edc4d29733c6da0305f19c795a4a7d21f",
+     "c6295d64dc73db6592005081c2ad4285414f5fb64a361c8f9957eb9caf0d49dc",
+     "18f1138a0d2ca1e99c6bbe566dc682c526599cd2e00a031f2e801be6a458f73a"
+    ],
+    "aliceBlindingScalars": [
+     "5eafb2609f9e9902a74e1dc753bff469dc4d29733c6da0305f19c795a4a7d20f",
+     "bd66e1ab856bececaf09bd3a74fdef75404f5fb64a361c8f9957eb9caf0d490c",
+     "51753273be026ae11995d76dd1d8e58626599cd2e00a031f2e801be6a458f70a"
+    ],
+    "hashToGroup": [
+     {
+      "element": "rog-psi-elem-v1\n4242\n7\n1\n10\n10",
+      "point": "da419c8bb48a83c712629325ae27310951e10a78367e564e04eb27ae6a049856"
+     },
+     {
+      "element": "rog-psi-elem-v1\n4242\n7\n1\n27\n10",
+      "point": "f252605a224f9ae45a9e4044986ebee19512ffed8070d1aa0f05e0780e2b3a73"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "5a3b7031f1a3b5e53ec2a5e658d6538f628cd79c0cd126512298aa56caf3d76d",
+     "h2Key": "443866da8b7ba9d21f0a5c0994250ce63f46359b22bbc02ca6c6a668b5ad2269",
+     "tag": "39e8d2cce61bc59a18ed27e22948c3a0cf04dd7448a882cb2cffbae9b6148395"
+    }
+   },
+   "bobTagMessage": {
+    "length": 69351,
+    "sha256": "f48856c37bd330ba6471b93aea12c2d3900cef60665bc4f8713ed4fdaa33c177"
+   },
+   "aliceBlindedMessage": {
+    "length": 356,
+    "sha256": "e154cb82db284b465cd396ec06cc0d070be67a4ba6294c29531824e9dffe3127",
+    "body": "A 8\n-OayWb_VUv4pvsdRrYS-e649PZzX25dCud5ozkOzaHM\nqNvxM6l9DW_4qcUrJy1Cdo8Be3Kr7dQbU_ssIS1N6Xc\niDurE0wHilUFQV-N3sGz754oZLoGxZICArYdJF5dviE\nGtg9cRG8bwE8KVEZPu-iL4AF27dtmFFMkuzMzNGwaUI\nQB0hsz5GLUKgWMNzT_1Y4eLkG5ehQ2FsfS-QSI5cFVs\nRFw2IsWpuOvDOQf6tq7k-_kinkY8TVN5vW3OagQbtHs\nZGuKGXVsPxII0O1dS-TgEQNRB1x-d77_IyNRFC_pQBo\n2sJ-UQD0FW_tcjBKytCYd4-XC9jOJqzNBlIbmayyGGc\n"
+   },
+   "bobTransformedMessage": {
+    "length": 356,
+    "sha256": "6504b86b0594249892a809db663517f697811b76f4b693741db5bff20fa8d17d",
+    "body": "R 8\nGp02Kwh93knr8Jy6ylA4iCcAxHAxpm4un1ULCw06Rg8\nCjgjFcrH99iMR3xXSNAxRNDO6pDIZtJGwRCFqrKR82w\nDE0rEVS9Kx_NYoxk0yoQqrACcG18QwE-Guz5l9qNfyk\n8JjlekzwVg-5hbz1YZnd760Es5wMHOy4Zgp60cuZmlM\n5CkFo-W7usOo3mWkGH1qgNzYR9oqrfF3nfmOzjkBShY\nyClYPdUePO-v00v8iGicVWcuCzBdgsKuZfPe2iN7KRE\n8ERqlZ15R7F90GzoQ4CetlHymKZcMR7NgDJIwqDWSGk\njmXPhn1Rlf0e1dMi2hbai_WOMpgWqzlkMKWwma79oR0\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": [
+    {
+     "index": 4,
+     "element": "rog-psi-elem-v1\n4242\n7\n5\n23\n10"
+    },
+    {
+     "index": 6,
+     "element": "rog-psi-elem-v1\n4242\n7\n7\n21\n10"
+    },
+    {
+     "index": 7,
+     "element": "rog-psi-elem-v1\n4242\n7\n8\n20\n10"
+    }
+   ]
+  },
+  "round8_dir0": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 0,
+   "bobSeed": "784b154a069ca3ea14869f42ef644eb9e740b98cefe7597039140b652e01dcfa",
+   "aliceSeed": "02751134de34fe22296e8825269ec9ba614a2a68a03ede7fd2d2caf6bea129ea",
+   "bobElements": {
+    "count": 1576,
+    "listDigest": "cd18f790b0260621c3ce266336bfd1140ca8db26c3d3e1d6a422b739f39d240e"
+   },
+   "aliceElements": [
+    "rog-psi-elem-v1\n4242\n8\n1\n6\n30",
+    "rog-psi-elem-v1\n4242\n8\n2\n5\n30",
+    "rog-psi-elem-v1\n4242\n8\n3\n6\n30",
+    "rog-psi-elem-v1\n4242\n8\n4\n5\n30",
+    "rog-psi-elem-v1\n4242\n8\n5\n6\n30",
+    "rog-psi-elem-v1\n4242\n8\n6\n5\n30",
+    "rog-psi-elem-v1\n4242\n8\n7\n6\n30",
+    "rog-psi-elem-v1\n4242\n8\n8\n5\n30"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "7dd520e3b7b174c69bafd4893581aebdf26ce88599faefd8e5cb49a4183a46fd",
+    "bobSubseedRole1": "e4845c6015893ecc60e5bcd5b8f20b44ac061726d94c94de4976c021fe42326f",
+    "aliceSubseedRole0": "5dda85221fe6941c09c56fe382034ed1c0e18f5d6e1fb888d74101677f46e98b",
+    "aliceSubseedRole1": "aa3744b5caafa97a930fe5cef7a0f9d14a9d96bf2402dd15889cf4bcc0a58a5d",
+    "bobScalar": "9a6ab9702ce3609d0c7f52fd29dd9d84f16ce88599faefd8e5cb49a4183a460d",
+    "aliceChain": [
+     "4fc0444f53665df57b048765185feffe9c1ed80b284d89c4430e1c124b82f8c4",
+     "1dee85d8b02f47d02dc47ce6a781f7bfc7af10073764663fcff2d1e323e631af",
+     "850f2d8c1538b61ffaec30fa3f3e1daa8d094d49096c7f7b4513dd58394fd150"
+    ],
+    "aliceBlindingScalars": [
+     "33d1bef316c180d46faaebc1a8a87b049c1ed80b284d89c4430e1c124b82f804",
+     "dba6eb36a9508f5fcea3d088f5be41efc6af10073764663fcff2d1e323e6310f",
+     "e4eb5fbb91485a67cadc5acbe65cc2418d094d49096c7f7b4513dd58394fd100"
+    ],
+    "hashToGroup": [
+     {
+      "element": "rog-psi-elem-v1\n4242\n8\n1\n66\n6",
+      "point": "96145dedc829cba3973b8b1d54857914625466d8683918b8b6af9c98756b8c07"
+     },
+     {
+      "element": "rog-psi-elem-v1\n4242\n8\n1\n6\n30",
+      "point": "7af9934670778955b4ff7c87111558235332bbb7d8ecfbd92e839fbe02521470"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "14b37a630c835411e82c6fd7cb466071c9c844ab6c776ad72f594bd070450951",
+     "h2Key": "df8a4462f7a683167da02693a2f3baa4eb5434a568616c8df1485560c8495676",
+     "tag": "a18d3eb70bcf40d1018ad32d0deb683a274f2df28397ee8563afa8f8f826add0"
+    }
+   },
+   "bobTagMessage": {
+    "length": 69351,
+    "sha256": "fa29ee443ea3df2c0182104128ac1c84601e3278c29cd106315bebf5475878d7"
+   },
+   "aliceBlindedMessage": {
+    "length": 356,
+    "sha256": "b5ee4727d04f8d6ef54dea81d1dc17dbc95c7f1b3535f9de61091da82ce8e6b2",
+    "body": "A 8\nzASQQekMNiVnsKrqiIPmZsbtu7fnu49BGdyRo125qA8\nspksjuqAaRbPxhWFXYg5dPgJwo8KGRTNX184Ffg7l1I\n-CRZ202gqb0777rKH_LCTQfBt8E6vFBByHBfXPOEThE\nbog-EEd_2B25-MXwIYWzt3z8eJFyE4sKQViFVILFfFs\naLdyXXc6DULaWhRNnfpThnwC05Ja-YslSJT7FS4DwBk\notd0o3mg_D_jePV8HW7tOmie3dv43F6e9Rkhm9GR1XE\naLj7E3zwGL80cwzrX8Idmevpj38RArC4i3kWdJEHoRs\nRPcHqFiETa5U6ZtndkLiIQuiThIosYIzG0NdU7B-bT8\n"
+   },
+   "bobTransformedMessage": {
+    "length": 356,
+    "sha256": "e870664218b290c474b15e223c3f74240eed5b1282f992aa42c901d76f447ba2",
+    "body": "R 8\n6kPuutvO1mDJnT05jSgI_PkwyUoFpjrGi6EU60IIdkA\nYN1YEuzKaHLPnY3aSgK4bKlx_3uBOLQKMhMFPnzSTQA\nPtSIela8bnFKEbDbpJhUx660TpywZS1BB_VEy27OOQo\nlJxdy4wHCk29f5CAmItQ0jesq7lQ06HR3P27kbGlDBE\n8Af2bkl0NzVpHPvt4OxdHAPv5A5e7n2qNURRqPA68Ak\njKAgnmi4XGcePLFcxM1_8o3vR4x56lJaHOcprmKWVTc\njsa3elJhyyc1_GUCHKDRzSwLMDnMZoF8z5M6K751VB8\n5IY4zDcE65iwnCdegz-_CqldueId35iArQ7j6siIHV8\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": []
+  },
+  "round8_dir1": {
+   "tool": "psi_vectors",
+   "format": "PSI_Cpp line-based v1",
+   "level": 0,
+   "dir": 1,
+   "bobSeed": "02751134de34fe22296e8825269ec9ba614a2a68a03ede7fd2d2caf6bea129ea",
+   "aliceSeed": "784b154a069ca3ea14869f42ef644eb9e740b98cefe7597039140b652e01dcfa",
+   "bobElements": {
+    "count": 1576,
+    "listDigest": "44206073ea5f5144e5aec11fb96540e385c8e40e9dea0b3ef472276c3b99c58d"
+   },
+   "aliceElements": [
+    "rog-psi-elem-v1\n4242\n8\n1\n70\n6",
+    "rog-psi-elem-v1\n4242\n8\n2\n70\n7",
+    "rog-psi-elem-v1\n4242\n8\n3\n70\n8",
+    "rog-psi-elem-v1\n4242\n8\n4\n70\n9",
+    "rog-psi-elem-v1\n4242\n8\n5\n70\n10",
+    "rog-psi-elem-v1\n4242\n8\n6\n70\n11",
+    "rog-psi-elem-v1\n4242\n8\n7\n70\n12",
+    "rog-psi-elem-v1\n4242\n8\n8\n70\n13"
+   ],
+   "intermediate": {
+    "bobSubseedRole0": "e61564e302e0b9925e3bacbdda74657a3b553c0e2b764648282021485aa59cb4",
+    "bobSubseedRole1": "4970dcf3850ebd552af2d7defb9e6576ce0eb3240e48159f1e69c330b4f91eb6",
+    "aliceSubseedRole0": "22a7066be1a943e42f2eee86bc02df4b70e940b913ef4b77e2f3fe9d509e088c",
+    "aliceSubseedRole1": "ee0f0244af3a229c5d1fd60577254ebc788fe3db5965b6b91b538e1560d530ca",
+    "bobScalar": "b7fad3e4e09defc9287e08bd49b8d0943a553c0e2b764648282021485aa59c04",
+    "aliceChain": [
+     "9f19d89fa35c4f06ae9cfe25098c41c27265573b4d08f1e8255ac13c8808477b",
+     "12126b30dcfef92a5e0d475d4d92eee62f412d9c8e974582246936f48c29436b",
+     "36edf29a4d35ab6a4f1929096c09febc9d1e4e2a06a45754d899a1781d43f109"
+    ],
+    "aliceBlindingScalars": [
+     "244e1f15eba6ce9dd15239b1f2b628307265573b4d08f1e8255ac13c8808470b",
+     "841aa8023eac8b1a5860798b15b7b4692f412d9c8e974582246936f48c29430b",
+     "36edf29a4d35ab6a4f1929096c09febc9d1e4e2a06a45754d899a1781d43f109"
+    ],
+    "hashToGroup": [
+     {
+      "element": "rog-psi-elem-v1\n4242\n8\n1\n10\n30",
+      "point": "725e1ef9573e906f8acec8489f078f0738561e4df6fb9290e05ba498bab9037b"
+     },
+     {
+      "element": "rog-psi-elem-v1\n4242\n8\n1\n70\n6",
+      "point": "228d51abda2fcaf934d9a5bd50e43831f3e3b83c3302e5792c270ccd6de3cf75"
+     }
+    ],
+    "bobFirst": {
+     "sharedPoint": "56993f2966a6f87fc2977c5558f21a31ea7caaaa440d9cc1e8927cceea1fe129",
+     "h2Key": "0d1e72a703d9bc2ba849d6468bda0adb634c49f33914cc6dfacfc48d62917573",
+     "tag": "17e443809287dae1439ba008f7407d5c90816aea8bb77dbd499d663445963f8d"
+    }
+   },
+   "bobTagMessage": {
+    "length": 69351,
+    "sha256": "2bd162fac894af227dec245ca94967b786afe10060f0ab92e39eaed42532601b"
+   },
+   "aliceBlindedMessage": {
+    "length": 356,
+    "sha256": "a275bd9f3a652060ec68455477fdc71430dab4f951204a11f26c2343d1d5d1e7",
+    "body": "A 8\naMgYVM2deZGbBGI8mRjnowVK7KedTe_Mn6kPPGpQRFA\nyNfS2TGXYibBr_2bOVj9xWEbb7NGq0r3guuuGcLF_FU\nEjzXfwV4DS1txkN0FhDbUaKqrPlL5kBeZZmDx9BAhyU\njMHn47mbbG1Q2VZPnpofUrUMgz5Md8iEsClbpp_a100\nsmIjGConfYDoLHV6ydsOtt_YkjZKa34A0BeFVhJwzxI\nhO7-g7NpZcPRVq1NVVc6Dugv7Abz35FAHgI640tKsiw\n3KKjwJbIKULq9esPM5N5TKEl1NRanpLK4QYNcfWHyg0\nolNjPg_iFkvVrkNo-xhIHBnAyJxTliJNOv1oBAxxZl8\n"
+   },
+   "bobTransformedMessage": {
+    "length": 356,
+    "sha256": "35f78865cf71dc11bc471cc57b53fc232fcab3f69783a83fcd9ef61bd8ad8539",
+    "body": "R 8\n1CV8SjSNU6E5gR7kkjSqpfG-PN3BHSWDOooy_1MTRiQ\n4NfacZB4SRR_RF_8lHeOJ96c7jqdnoaNgNCg3kxzbn8\nbgzjGQ2jip2RXwvRwue1LtA5a2Jeqzyez4nJyb1e4Cg\n4GbMZDFIHz5dPAgvXDkRgsrt0qVXRqvJluwdtesBXXE\nLlMjP8WsXdoHQoqfc-vQA2-_E5LTWXpWa-g0vwye-Sc\nco0ZBTf2_PW1K9n6z0cBHwCGrjg31FIRwnt5Qq-uyxo\nFlLKk2MriXul-c0H21a0mMqOOdKnLuinm1j6V6Bhyhc\ndk3_3notaQVurZqxR_2ZdOR1wyrOFlxp8K3EIRMdYz4\n"
+   },
+   "blindedIndependentOfTags": true,
+   "intersection": []
+  }
+ }
+}
