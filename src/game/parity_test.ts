@@ -151,29 +151,40 @@ const COOP_FIXTURE_SEED = "coop-parity-4";
 const COOP_FIXTURE_DEPTH = 2;
 const COOP_FIXTURE_VISIT_ID = 7;
 const COOP_FIXTURE_LOG =
-  "0 equip 3 weapon;1 wait;0 move 1 0;1 move 1 0;0 move 1 0;1 move 0 -1;" +
-  "0 move 1 0;1 move 0 -1;0 move 1 -1;1 move 0 1;0 move 0 -1;1 move 1 1;" +
-  "0 move 0 -1;1 move 1 1;0 move 0 -1;1 move 1 0;0 use health_potion;" +
-  "1 move 1 0;0 move 0 -1;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 pickup;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 1;1 move 1 0;0 move 1 -1;1 move 1 -1;0 move 1 -1;" +
-  "1 move 1 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;1 move 0 -1;0 move 1 0;" +
-  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;" +
-  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move -1 -1;1 move 0 -1;" +
-  "0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;" +
-  "0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;0 move -1 0;1 move 0 1;" +
-  "0 move -1 1;1 move 0 1;0 move -1 1;1 move 0 1;0 move -1 1;1 move 1 1;" +
-  "0 move 0 1;1 move 1 1;0 move 0 1;1 move 1 1;0 move 0 1;1 move 1 1;" +
-  "0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;" +
-  "0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;0 gate;1 move 1 0;" +
-  "1 use health_potion;1 move 1 0;1 move -1 0;1 move -1 0;1 move -1 0;" +
-  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;" +
-  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 1;1 move -1 1;" +
-  "1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;" +
-  "1 move 0 1;1 move 0 1;1 gate;";
+  "0 equip 3 weapon;1 wait;0 move 0 1;1 move 0 1;0 move 1 1;1 move 1 1;" +
+  "0 pickup;1 move 1 -1;0 move 0 -1;1 move 1 0;0 move 1 -1;1 wait;" +
+  "0 move 1 0;1 move 1 -1;0 move 1 -1;1 move 1 0;0 move 0 -1;1 wait;" +
+  "0 move 0 -1;1 wait;0 use health_potion;1 wait;0 move 0 -1;1 wait;" +
+  "0 move 1 1;1 wait;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;" +
+  "0 move 1 1;1 move 1 -1;0 move 1 1;1 move 1 1;0 move 1 0;1 move 1 1;" +
+  "0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;" +
+  "0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 -1;1 move 1 0;" +
+  "0 move 1 0;1 move 1 -1;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;" +
+  "0 move 1 0;1 move 1 0;0 move 1 -1;1 move 1 0;0 move 1 -1;1 wait;" +
+  "0 move 1 -1;1 wait;0 move 1 -1;1 wait;0 move 1 0;1 wait;0 move 1 0;" +
+  "1 wait;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 -1;0 move 1 0;1 wait;0 move 1 0;1 wait;0 move 1 0;1 wait;" +
+  "0 move 0 -1;1 wait;0 move 0 -1;1 wait;0 move 0 -1;1 wait;0 move 0 -1;" +
+  "1 wait;0 move 1 -1;1 move 1 -1;0 move 1 0;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 0;0 move 0 -1;1 move 1 -1;0 move 1 -1;1 move 1 1;0 move 1 0;" +
+  "1 move 1 1;0 pickup;1 move 1 1;0 move -1 -1;1 move 1 1;0 move -1 -1;" +
+  "1 move 0 -1;0 move -1 -1;1 move -1 -1;0 move 0 -1;1 move -1 -1;" +
+  "0 move 1 -1;1 move -1 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 1 0;1 move 0 -1;0 move 1 0;" +
+  "1 move 0 -1;0 move 1 0;1 move -1 -1;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 -1;" +
+  "1 pickup;0 move 0 -1;1 move -1 0;0 move 1 -1;1 pickup;0 move 1 -1;" +
+  "1 move -1 0;0 move 0 -1;1 move -1 0;0 move 1 -1;1 move -1 0;" +
+  "0 move 0 -1;1 move -1 0;0 move 0 -1;1 move -1 0;0 move 0 -1;" +
+  "1 move -1 0;0 move 0 -1;1 move -1 0;0 move -1 -1;1 move -1 0;" +
+  "0 move -1 0;1 move -1 0;0 move -1 -1;1 move -1 0;0 gate;1 move -1 0;" +
+  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 -1;1 move 0 -1;" +
+  "1 move 0 -1;1 move 1 -1;1 move 1 0;1 move 1 0;1 move 1 -1;1 move 0 -1;" +
+  "1 move 0 -1;1 move -1 -1;1 move -1 0;1 move -1 0;1 move -1 0;" +
+  "1 move -1 0;1 move -1 0;1 pickup;1 move -1 0;1 gate;";
 
 function coopFixtureSetups(): PlayerSetup[] {
   return [
@@ -232,10 +243,10 @@ export function runCoopParityVector(): boolean {
 
   const expected =
     "PARITY-COOP" +
-    " p0[survived=1 xp=44 gold=2 kills=3 hp=95 maxHp=100 dmg=106 exit=south]" +
-    " p1[survived=1 xp=58 gold=6 kills=3 hp=102 maxHp=105 dmg=137 exit=south]" +
-    " pools[xp=102 gold=4] turns=132" +
-    " hash=3d92df40b001849551cc05dd5efc77905a9fe9dc59c92e46313e639425b6ab71";
+    " p0[survived=1 xp=115 gold=12 kills=8 hp=70 maxHp=100 dmg=272 exit=north]" +
+    " p1[survived=1 xp=22 gold=0 kills=1 hp=97 maxHp=105 dmg=52 exit=west]" +
+    " pools[xp=137 gold=2] turns=199" +
+    " hash=ce9e62f789a81ad0953721481348e0b2a9cd865f5aa05137ec9d88d8b4f93ee3";
   const ok = line === expected;
   console.log(`[coop-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS co-op engine diverged"}`);
   return ok;
@@ -246,9 +257,22 @@ export function runCoopParityVector(): boolean {
    pinned solo continuation to a gate. */
 const ABSENT_PREFIX = 60;
 const ABSENT_SUFFIX_LOG =
-  "0 move -1 0;0 move -1 1;0 move -1 0;0 move -1 1;0 move -1 1;0 move -1 1;" +
-  "0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;" +
-  "0 move 0 1;0 move 0 1;0 gate;";
+  "0 move 1 -1;0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 -1;0 move 1 -1;" +
+  "0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 0;0 move 0 -1;" +
+  "0 use health_potion;0 move 0 -1;0 move 0 -1;0 move 0 -1;0 move 0 -1;" +
+  "0 move 1 -1;0 move 1 0;0 move 1 -1;0 move 1 1;0 move 1 1;0 move 1 1;" +
+  "0 move 1 1;0 move 1 1;0 move 1 1;0 move 0 -1;0 move 1 -1;0 move 1 0;" +
+  "0 pickup;0 move -1 -1;0 move -1 -1;0 move -1 -1;0 move -1 -1;" +
+  "0 move -1 -1;0 move 0 -1;0 move 0 -1;0 move -1 -1;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 pickup;0 move -1 0;0 pickup;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 -1;0 move 0 -1;" +
+  "0 move 0 -1;0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 -1;0 move 0 -1;" +
+  "0 move 0 -1;0 move -1 -1;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 pickup;0 move -1 0;0 gate;";
 
 export function runAbsentParityVector(): boolean {
   const full = parseCanonicalLog(COOP_FIXTURE_LOG.replace(/;/g, "\n"));
@@ -279,26 +303,181 @@ export function runAbsentParityVector(): boolean {
   console.log(line);
   const expected =
     "PARITY-COOP-ABSENT" +
-    " p0[survived=1 absent=0 xp=43 gold=0 kills=2 hp=95 dmg=101 exit=south]" +
-    " p1[survived=0 absent=1 xp=0 gold=4 kills=1 hp=105 dmg=1 exit=]" +
-    " turns=75 hash=fc4fa9c95fa60f93a14798ae4da7a618995deb07f6927ced08521bdcf998c602";
+    " p0[survived=1 absent=0 xp=113 gold=12 kills=7 hp=68 dmg=262 exit=west]" +
+    " p1[survived=0 absent=1 xp=0 gold=0 kills=0 hp=105 dmg=0 exit=]" +
+    " turns=145 hash=dd4a33e2f719adda657571de8b6819e202518a8c1bbf0da44ebefe0d197b708b";
   const ok = line === expected && s.gameOver;
   console.log(`[absent-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS absent-partner handling diverged"}`);
   return ok;
 }
 
+/* Join in progress (backend spec section 12, coop_parity_tests.cpp
+   JoinInProgressVector).  The co-op fixture's two players, both through the
+   south gate, but participant 1 joins Alice's run in progress at
+   JOIN_AT: Alice is standing on the gate mouth when he walks in, so he
+   takes the late ring scan, and from then on rounds are two actions with
+   Bob after Alice. */
+const JOIN_AT = 6;
+const JOIN_FIXTURE_LOG =
+  "0 wait;0 wait;0 wait;0 wait;0 wait;0 wait;0 wait;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 1 -1;0 move 0 -1;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 0;0 move 1 -1;1 move 1 -1;0 move 1 0;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;" +
+  "0 move 1 -1;1 move -1 -1;0 move 1 -1;1 move 1 -1;0 move -1 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 0 -1;" +
+  "0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 1 0;0 move 1 -1;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 -1;0 move 1 0;" +
+  "1 move 0 -1;0 move 1 -1;1 move 1 -1;0 move 0 -1;1 move 1 -1;" +
+  "0 move 1 -1;1 move 0 -1;0 move 1 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move -1 -1;0 move 0 -1;" +
+  "1 move -1 0;0 move -1 -1;1 move -1 -1;0 move -1 0;1 gate;0 move -1 -1;" +
+  "0 gate;";
+
+/** Who and what a session starts with.  Mirrors Population in the C++. */
+function population(s: DungeonSession): string {
+  let out = "";
+  for (const m of s.monsters) out += `${m.name}@${m.x},${m.y};`;
+  out += "|";
+  for (const g of s.groundItems) out += `${g.itemId}@${g.x},${g.y}*${g.quantity};`;
+  return out;
+}
+
+/* Fresh per-visit seed (ENGINE_BATCH item 19): a run salt reseeds the
+   monsters and loot and leaves the map alone.  Mirrors
+   CoopParityTests.FreshVisitSeedVector. */
+export function runFreshSeedVector(): boolean {
+  const salt = "42:00ab12cd";
+  const plain = DungeonSession.createMulti(
+    COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, coopFixtureSetups());
+  const salted = DungeonSession.createMulti(
+    COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, coopFixtureSetups(), [], salt);
+  let ok = true;
+  for (let y = 0; y < HEIGHT && ok; y++)
+    for (let x = 0; x < WIDTH; x++)
+      if (plain.dungeon.getTile(x, y) !== salted.dungeon.getTile(x, y)) {
+        console.log(`[fresh-seed] ✗ FAIL — the salt moved the map at ${x},${y}`);
+        ok = false;
+        break;
+      }
+  if (population(plain) === population(salted)) {
+    console.log("[fresh-seed] ✗ FAIL — the salt did not change the population");
+    ok = false;
+  }
+  const line = `PARITY-SALT salt=${salt} monsters=${salted.monsters.length}` +
+               ` items=${salted.groundItems.length}` +
+               ` pop=${sha256Hex(population(salted))}`;
+  console.log(line);
+  if (line !== "PARITY-SALT salt=42:00ab12cd monsters=18 items=10" +
+               " pop=3d7335d6a8efe130de2b48b33834ea6d58e898a9ef2821583bc14c92148c6303")
+    ok = false;
+  console.log(`[fresh-seed] ${ok ? "✓ OK" : "✗ FAIL — C++/TS run salt diverged"}`);
+  return ok;
+}
+
+/* Walking past each other (ENGINE_BATCH item 16): bumping an ally swaps the
+   two.  Mirrors CoopParityTests.SwapVector. */
+export function runSwapVector(): boolean {
+  const setups = coopFixtureSetups();
+  setups[0].entryDir = "south";
+  setups[1].entryDir = "south";
+  const log = parseCanonicalLog(
+    "0 move -1 -1;1 move -1 -1;0 wait;1 move 1 1;".replace(/;/g, "\n"));
+  const s = DungeonSession.replayMulti("parity-equip", 3, setups, log);
+  if (s.mergedLog.length !== log.length) {
+    console.log(`[coop-swap] ✗ FAIL — replay stopped at ${s.mergedLog.length}`);
+    return false;
+  }
+  const line = `PARITY-COOP-SWAP p0[${s.players[0].x},${s.players[0].y}]` +
+               ` p1[${s.players[1].x},${s.players[1].y}]` +
+               ` hash=${settleLogHash(COOP_FIXTURE_VISIT_ID, log)}`;
+  console.log(line);
+  const ok = line ===
+    "PARITY-COOP-SWAP p0[13,37] p1[14,38]" +
+    " hash=5590f7f7df70c542ca6e80451827516e70309780489848b5c5b6e6e7df3e2dd5";
+  console.log(`[coop-swap] ${ok ? "✓ OK" : "✗ FAIL — C++/TS swap diverged"}`);
+  return ok;
+}
+
+export function runJoinInProgressVector(): boolean {
+  const setups = coopFixtureSetups();
+  setups[0].entryDir = "south";
+  setups[1].entryDir = "south";
+  setups[1].joinAt = JOIN_AT;
+  const log = parseCanonicalLog(JOIN_FIXTURE_LOG.replace(/;/g, "\n"));
+
+  const s = DungeonSession.createMulti(COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, setups);
+  let spawn = "";
+  for (let k = 0; k < log.length; k++) {
+    if (s.isPlayerPending(1) !== k < JOIN_AT) {
+      console.log(`[join-parity] ✗ FAIL — pending state wrong before entry ${k}`);
+      return false;
+    }
+    if (!s.processActionBy(log[k].actor, log[k].action)) {
+      console.log(`[join-parity] ✗ FAIL — entry ${k} rejected`);
+      return false;
+    }
+    if (k + 1 === JOIN_AT)
+      spawn = `p0[${s.players[0].x},${s.players[0].y}] p1[${s.players[1].x},${s.players[1].y}]`;
+  }
+
+  const claims = computeClaims(s);
+  let line = `PARITY-COOP-JOIN at=${JOIN_AT} spawn ${spawn}`;
+  for (let i = 0; i < s.playerCount; i++) {
+    const p = s.players[i];
+    const c = claims[i];
+    line += ` p${i}[survived=${c.survived ? 1 : 0} xp=${c.xp} gold=${c.gold}` +
+            ` kills=${c.kills} hp=${p.hp} dmg=${p.damageDealt} exit=${p.exitGate}]`;
+  }
+  line += ` turns=${s.turnCount}`;
+  line += ` hash=${settleLogHash(COOP_FIXTURE_VISIT_ID, s.mergedLog)}`;
+  console.log(line);
+
+  const expected =
+    "PARITY-COOP-JOIN at=6 spawn p0[25,38] p1[25,37]" +
+    " p0[survived=1 xp=0 gold=0 kills=0 hp=78 dmg=0 exit=north]" +
+    " p1[survived=1 xp=0 gold=0 kills=0 hp=101 dmg=0 exit=north]" +
+    " turns=110 hash=36e95278c47f137df1c57db9e02dad0f9bee18009f215f886c0d02b092fa0434";
+  const ok = line === expected && s.gameOver;
+
+  // A join cancelled before its index never reaches the board.
+  const c = DungeonSession.createMulti(COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH,
+                                       coopFixtureSetups().map((su, i) =>
+                                         i === 1 ? { ...su, joinAt: 3 } : su));
+  c.processActionBy(0, { type: "wait" });
+  c.markAbsent(1);
+  let cancelOk = true;
+  for (let k = 0; k < 5; k++) cancelOk = c.processActionBy(0, { type: "wait" }) && cancelOk;
+  cancelOk = cancelOk && c.isPlayerPending(1) && !c.isPlayerActive(1);
+
+  console.log(`[join-parity] ${ok && cancelOk ? "✓ OK" : "✗ FAIL — C++/TS join in progress diverged"}`);
+  return ok && cancelOk;
+}
+
 /* Pinned compact form of the co-op fixture (backend
    tests/compact_actions_tests.cpp): the encoder must emit exactly this. */
 const COOP_FIXTURE_COMPACT =
-  "0:e3,weapon;1:w;0:m6;1:m6;0:m6;1:m8;0:m6;1:m8;0:m9;1:m2;0:m8;1:m3;0:m8;" +
-  "1:m3;0:m8;1:m6;0:uhealth_potion;1:m6;0:m8;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;" +
-  "1:m6;0:m6;1:p;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;" +
-  "1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m3;1:m6;0:m9;1:m9;0:m9;" +
-  "1:m9;0:m8;1:m9;0:m8;1:m8;0:m6;1:m9;0:m9;1:m9;0:m9;1:m8;0:m8;1:m8;0:m9;" +
-  "1:m8;0:m7;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m4;" +
-  "1:m2;0:m1;1:m2;0:m1;1:m2;0:m1;1:m3;0:m2;1:m3;0:m2;1:m3;0:m2;1:m3;0:m2;" +
-  "1:m6;0:m2;1:m6;0:m2;1:m6;0:m2;1:m6;0:m2;1:m6;0:g;1:m6;1:uhealth_potion;" +
-  "1:m6;1:m4*13;1:m1*2;1:m2*8;1:g";
+  "0:e3,weapon;1:w;0:m2;1:m2;0:m3;1:m3;0:p;1:m9;0:m8;1:m6;0:m9;1:w;0:m6;" +
+  "1:m9;0:m9;1:m6;0:m8;1:w;0:m8;1:w;0:uhealth_potion;1:w;0:m8;1:w;0:m3;" +
+  "1:w;0:m9;1:m9;0:m9;1:m9;0:m3;1:m9;0:m3;1:m3;0:m6;1:m3;0:m6;1:m6;0:m6;" +
+  "1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m9;1:m6;0:m6;1:m9;0:m6;1:m6;0:m6;" +
+  "1:m6;0:m6;1:m6;0:m9;1:m6;0:m9;1:w;0:m9;1:w;0:m9;1:w;0:m6;1:w;0:m6;1:w;" +
+  "0:m9;1:m9;0:m9;1:m9;0:m9;1:m9;0:m6;1:w;0:m6;1:w;0:m6;1:w;0:m8;1:w;" +
+  "0:m8;1:w;0:m8;1:w;0:m8;1:w;0:m9;1:m9;0:m6;1:m9;0:m9;1:m6;0:m8;1:m9;" +
+  "0:m9;1:m3;0:m6;1:m3;0:p;1:m3;0:m7;1:m3;0:m7;1:m8;0:m7;1:m7;0:m8;1:m7;" +
+  "0:m9;1:m7;0:m8;1:m8;0:m8;1:m8;0:m9;1:m8;0:m6;1:m8;0:m6;1:m8;0:m6;1:m7;" +
+  "0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;" +
+  "0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m9;1:p;" +
+  "0:m8;1:m4;0:m9;1:p;0:m9;1:m4;0:m8;1:m4;0:m9;1:m4;0:m8;1:m4;0:m8;1:m4;" +
+  "0:m8;1:m4;0:m8;1:m4;0:m7;1:m4;0:m4;1:m4;0:m7;1:m4;0:g;1:m4*4;1:m7;" +
+  "1:m8*2;1:m9;1:m6*2;1:m9;1:m8*2;1:m7;1:m4*5;1:p;1:m4;1:g";
 
 export function runCompactEncodingVector(): boolean {
   const log = parseCanonicalLog(COOP_FIXTURE_LOG.replace(/;/g, "\n"));
@@ -734,6 +913,44 @@ export function runDuelParityVector(): boolean {
     " hash=7f48c5429e10b8a85bd241fcfec80fbb456026ab0fa94eb4f5bde495b099208c";
   if (line !== expected) ok = false;
   console.log(`[duel-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS duel engine diverged"}`);
+  return ok;
+}
+
+/* The bump is judged at round open (ENGINE_BATCH item 17).  Mirrors
+   DuelParityTests.RoundOpenBumpVector. */
+const DUEL_BUMP_ROUNDS: string[] = [
+  "move 0 1,0000000000000000000000000000b001|move 0 1,1000000000000000000000000000b001",
+  "move 0 -1,0000000000000000000000000000b002|move 0 1,1000000000000000000000000000b002",
+];
+
+export function runDuelBumpVector(): boolean {
+  const rounds = DUEL_FIXTURE_ROUNDS.slice(0, DUEL_APPROACH_ROUNDS)
+    .concat(DUEL_BUMP_ROUNDS).map(parseDuelRound);
+  const s = DungeonSession.createDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID);
+  const log: LoggedAction[] = [];
+  let stops = "";
+  for (const round of rounds) {
+    log.push(...driveDuel(s, DUEL_FIXTURE_VISIT_ID, [round]));
+    stops += ` ${s.players[0].x},${s.players[0].y}/${s.players[1].x},${s.players[1].y}`;
+  }
+  const replay = DungeonSession.replayDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID, log);
+  let ok = replay.mergedLog.length === log.length
+        && duelParityLine("", replay, log) === duelParityLine("", s, log);
+  const line = duelParityLine("PARITY-DUEL-BUMP" + stops, s, log);
+  console.log(line);
+  const expected =
+    "PARITY-DUEL-BUMP 56,38/52,34 56,38/53,34 56,38/54,34 56,38/55,34" +
+    " 56,38/56,35 56,37/56,36 56,38/56,36 56,37/56,36" +
+    " p0[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0 hp=89 dmg=0 pvp=0 death=0 exit=]" +
+    " p1[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0 hp=95 dmg=0 pvp=11 death=0 exit=]" +
+    " winner=-1 rounds=8 entries=48" +
+    " hash=7738b2af7bf3de00f1f0d5f7a4d094989e3c8316445ed9e3d0a2526e7f0ee651";
+  if (line !== expected) ok = false;
+  console.log(`[duel-bump] ${ok ? "✓ OK" : "✗ FAIL — round-open bump diverged"}`);
   return ok;
 }
 
@@ -1304,14 +1521,26 @@ export function runFogDuelVector(): boolean {
 
   // The same entries mean different things with and without the flag
   // (AFogLogDoesNotReplayAsAnOpenDuel).
-  const asOpen = DungeonSession.replayDuel(
+  // This fixture ends in the same place either way (the bump is judged at
+  // round open, so the closing fight resolves identically), so compare the
+  // board along the way: the fog spawn and the hidden rounds put the
+  // duellists somewhere else.
+  const fogged = fogFixtureDuel();
+  const asOpen = DungeonSession.createDuel(
     DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
-    DUEL_FIXTURE_VISIT_ID, log);
-  if (!(asOpen.duelWinner !== s.duelWinner
-        || asOpen.players[0].hp !== s.players[0].hp
-        || asOpen.players[1].hp !== s.players[1].hp
-        || asOpen.mergedLog.length !== log.length))
-    fail("fog log replays identically as an open duel");
+    DUEL_FIXTURE_VISIT_ID);
+  let differed = false;
+  for (const la of log) {
+    const a = fogged.processActionBy(la.actor, la.action);
+    const b = asOpen.processActionBy(la.actor, la.action);
+    if (a !== b) { differed = true; break; }
+    for (let i = 0; i < 2; i++)
+      if (fogged.players[i].x !== asOpen.players[i].x
+          || fogged.players[i].y !== asOpen.players[i].y
+          || fogged.players[i].hp !== asOpen.players[i].hp)
+        differed = true;
+  }
+  if (!differed) fail("fog log replays identically as an open duel");
 
   console.log(`[fog-duel] ${ok ? "✓ OK" : "✗ FAIL: C++/TS fog duel diverged"}`);
   return ok;
@@ -1404,6 +1633,9 @@ const results = [
   runSplitPoolVectors(),
   runCoopParityVector(),
   runAbsentParityVector(),
+  runSwapVector(),
+  runFreshSeedVector(),
+  runJoinInProgressVector(),
   runCompactEncodingVector(),
   runSpawnParityVectors(),
   runDuelClaimVector(),
@@ -1413,6 +1645,7 @@ const results = [
   runTravelVectors(),
   runDuelConcessionVector(),
   runDuelStallVector(),
+  runDuelBumpVector(),
   runDuelCommitHashVector(),
   runDuelEntryEncodingVectors(),
   runFogSeesVector(),

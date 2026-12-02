@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "build": "tsc && node tools/vendor.mjs",
-    "test": "npm run build && node dist/game/parity_test.js && node dist/net/coop_test.js && node dist/net/duel_test.js && node dist/psi/psi_test.js && node dist/net/fog_test.js",
+    "test": "npm run build && node dist/game/parity_test.js && node dist/net/coop_test.js && node dist/net/coop_scale_test.js && node dist/net/duel_test.js && node dist/psi/psi_test.js && node dist/net/fog_test.js",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:ui": "node tests/e2e/ui.mjs",
     "agent": "node tests/e2e/agent.mjs",

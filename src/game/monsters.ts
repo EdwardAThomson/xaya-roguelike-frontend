@@ -80,12 +80,34 @@ function createMonster(tmpl: MonsterTemplate, x: number, y: number,
   };
 }
 
+/** The monster count of a solo run at this depth.  Mirrors BaseMonsterCount. */
+export function baseMonsterCount(depth: number): number {
+  return 8 + depth * 2;
+}
+
+/**
+ * The monster count for `seats` participants (ENGINE_BATCH item 18): +50%
+ * of the base per extra seat, base * (seats + 1) / 2 in integers.  Mirrors
+ * ScaledMonsterCount.
+ */
+export function scaledMonsterCount(depth: number, seats: number): number {
+  return Math.floor(baseMonsterCount(depth) * (seats + 1) / 2);
+}
+
+/**
+ * `count` placement attempts (the base count by default), each drawing a
+ * template and a floor tile.  An attempt whose tile is in `occupied`, or
+ * that `blocked` refuses, places nothing.  Mirrors SpawnMonsters.
+ */
 export function spawnMonsters(dungeon: Dungeon, depth: number,
-                               rng: MT19937): Monster[] {
+                               rng: MT19937,
+                               count: number = baseMonsterCount(depth),
+                               occupied: [number, number][] = [],
+                               blocked: ((x: number, y: number) => boolean) | null = null,
+                               ): Monster[] {
   const eligible = TEMPLATES.filter(t => t.minDepth <= depth);
   if (eligible.length === 0) return [];
 
-  const count = 8 + depth * 2;
   const monsters: Monster[] = [];
 
   // Collect floor tiles.
@@ -97,7 +119,7 @@ export function spawnMonsters(dungeon: Dungeon, depth: number,
 
   if (floors.length === 0) return [];
 
-  const occupied: [number, number][] = [];
+  occupied = occupied.slice();
 
   for (let i = 0; i < count && floors.length > 0; i++) {
     const tmpl = eligible[rng.nextInt(eligible.length)];
@@ -108,7 +130,7 @@ export function spawnMonsters(dungeon: Dungeon, depth: number,
     for (const [ox, oy] of occupied) {
       if (ox === mx && oy === my) { taken = true; break; }
     }
-    if (taken) continue;
+    if (taken || (blocked !== null && blocked(mx, my))) continue;
 
     monsters.push(createMonster(tmpl, mx, my, depth));
     occupied.push([mx, my]);

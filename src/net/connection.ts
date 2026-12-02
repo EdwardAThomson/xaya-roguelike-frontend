@@ -27,6 +27,8 @@ export class Connection {
   rpc: RpcClient | null = null;
   private polling = false;
   private pollInFlight = false;
+  /** Polls completed so far, so a caller can wait for a fresh one. */
+  private pollSeq = 0;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private onChange: StateChangeCallback;
 
@@ -144,12 +146,16 @@ export class Connection {
 
     try {
       const envelope = await this.rpc.getCurrentStateEnvelope();
+      // Fetch the player BEFORE publishing the new height.  waitForMove
+      // reads this state between awaits, and a new height next to the
+      // previous poll's player looks exactly like "the chain moved on
+      // without the move": it reported applied gate-walks as rejected.
+      const player = this.state.playerName
+        ? await this.rpc.getplayerinfo(this.state.playerName)
+        : this.state.player;
       this.state.fullState = envelope.state;
       this.state.currentHeight = envelope.height;
-
-      if (this.state.playerName) {
-        this.state.player = await this.rpc.getplayerinfo(this.state.playerName);
-      }
+      this.state.player = player;
 
       // Refresh segment details for new AND existing segments — links
       // and `confirmed` can change as other players act.
@@ -164,6 +170,7 @@ export class Connection {
       this.notify();
     } finally {
       this.pollInFlight = false;
+      this.pollSeq++;
     }
 
     // Schedule next poll.
@@ -184,6 +191,22 @@ export class Connection {
       this.pollTimer = null;
     }
     void this.poll();
+  }
+
+  /**
+   * Resolves once a poll that STARTED after this call has finished (or
+   * after `timeoutMs`), so the state it leaves behind is no older than the
+   * call.  A poll already in flight may predate the caller's last action,
+   * so it does not count.
+   */
+  async refreshAndWait(timeoutMs = 10000): Promise<void> {
+    const target = this.pollSeq + (this.pollInFlight ? 2 : 1);
+    const start = Date.now();
+    this.refresh();
+    while (this.polling && this.pollSeq < target && Date.now() - start < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 50));
+      this.refresh();
+    }
   }
 
   /**

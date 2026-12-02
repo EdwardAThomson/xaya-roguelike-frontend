@@ -132,8 +132,83 @@ async function runScenario(seed: number): Promise<void> {
   if (!rebuiltOk) throw new Error("co-op reload diverged");
 }
 
+/**
+ * Join in progress (backend coop spec section 12): alice plays alone, bob's
+ * join is pinned at the length of her log at that moment, and both clients
+ * rebuild from the relay with bob pending until that index -- alice exactly
+ * as her client does when the pin lands, bob as his does when it starts.
+ * Both must then converge on one log whose prefix is alice's solo run.
+ */
+async function runJoinScenario(seed: number): Promise<void> {
+  const rng = new Lcg(seed);
+  const relay = new MemoryRelay(rng, 40);
+  const dungeonSeed = "coop-join-" + seed;
+
+  // Alice alone: a one-participant run is just a run.
+  const solo = DungeonSession.createMulti(dungeonSeed, 2, setups().slice(0, 1));
+  const aliceSolo = new CoopRunner({
+    session: solo, me: 0, names: ["alice"], transport: relay.transport("alice"),
+    graceMs: 120, pollMs: 25, onChange: () => {},
+  });
+  aliceSolo.start();
+  for (let k = 0; k < 15 && !solo.gameOver; k++) {
+    aliceSolo.submitLocal(randomAction(rng, solo, 0));
+    await sleep(rng.int(40));
+  }
+  // Her client holds input once it has checkpointed for the join; let the
+  // last sends reach the relay.
+  await sleep(300);
+  aliceSolo.stop();
+  const joinAt = solo.mergedLog.length;
+  if (solo.gameOver || joinAt === 0) {
+    console.log(`[coop-join] seed ${seed}: alice's solo run ended first, skipped`);
+    return;
+  }
+
+  const names = ["alice", "bob"];
+  const withJoin = (): PlayerSetup[] =>
+    setups().map((su, i) => i === 1 ? { ...su, joinAt } : su);
+  const sessions = names.map(() => DungeonSession.createMulti(dungeonSeed, 2, withJoin()));
+  const runners = names.map((_, i) => new CoopRunner({
+    session: sessions[i], me: i, names, transport: relay.transport(names[i]),
+    graceMs: 120, pollMs: 25, onChange: () => {},
+  }));
+  runners.forEach(r => r.start());
+
+  // Both rebuild alice's prefix from the relay before anyone presses on.
+  const caughtUp = Date.now() + 1500;
+  while (Date.now() < caughtUp
+         && !sessions.every(s => s.mergedLog.length >= joinAt)) await sleep(20);
+
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && !sessions.every(s => s.gameOver)) {
+    for (let i = 0; i < 2; i++) {
+      const s = sessions[i];
+      if (rng.next() < 0.5 && !s.gameOver && s.isPlayerActive(i))
+        runners[i].submitLocal(randomAction(rng, s, i));
+    }
+    await sleep(rng.int(60));
+  }
+  const quiet = Date.now() + 1200;
+  while (Date.now() < quiet) await sleep(50);
+  runners.forEach(r => r.stop());
+
+  const hashes = sessions.map(s => settleLogHash(1, s.mergedLog));
+  const prefixOk = settleLogHash(1, sessions[0].mergedLog.slice(0, joinAt))
+    === settleLogHash(1, solo.mergedLog);
+  const bobFirst = sessions[0].mergedLog.findIndex(la => la.actor === 1);
+  const ok = hashes[0] === hashes[1] && prefixOk
+    && (bobFirst === -1 || bobFirst >= joinAt)
+    && sessions[0].mergedLog.length > joinAt;
+  console.log(`[coop-join] seed ${seed}: joined at ${joinAt}, bob's first action at ` +
+    `${bobFirst}, ${sessions[0].mergedLog.length} entries, hash ${hashes[0].slice(0, 12)}... ` +
+    `${ok ? "✓ OK" : "✗ FAIL — clients diverged around the join"}`);
+  if (!ok) throw new Error("co-op join in progress diverged");
+}
+
 async function main(): Promise<void> {
   for (const seed of [1, 2, 3]) await runScenario(seed);
+  for (const seed of [4, 5, 6]) await runJoinScenario(seed);
 }
 
 main().catch(e => { console.error(e); throw e; });

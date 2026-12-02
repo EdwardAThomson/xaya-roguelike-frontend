@@ -13,7 +13,8 @@
 import { MT19937 } from "./rng.js";
 import { hashSeedSync, sha256Hex } from "./hash.js";
 import { Dungeon, Gate, Tile, WIDTH, HEIGHT } from "./dungeon.js";
-import { Monster, spawnMonsters } from "./monsters.js";
+import { Monster, spawnMonsters, baseMonsterCount, scaledMonsterCount }
+  from "./monsters.js";
 import { PlayerStats, playerAttackMonster, monsterAttackPlayer,
          playerAttackPlayer } from "./combat.js";
 import { lookupItem, getSpawnableItems } from "./items.js";
@@ -190,6 +191,14 @@ export interface PlayerSetup {
   inventory?: EntryInvItem[];
   /** Entry gate direction ("" = spawn at the room centre / ring). */
   entryDir?: string;
+  /**
+   * Merged-log position at which this participant walks in (co-op join in
+   * progress, backend SPEC_multiplayer_coop.md section 12).  0 or absent =
+   * present from the start.  A positive value leaves them pending, off the
+   * board, until the log reaches exactly that length.  Duels never set it.
+   * Mirrors C++ PlayerSetup::joinAt.
+   */
+  joinAt?: number;
   /** Display name for messages (not part of consensus). */
   name?: string;
 }
@@ -229,6 +238,19 @@ export interface PlayerState {
    * from that point on, banked as a forfeit.
    */
   absent: boolean;
+  /**
+   * Joined a run in progress and not yet walked in (spec section 12):
+   * inactive, off the board, until the log reaches `joinAt`.
+   */
+  pending: boolean;
+  joinAt: number;
+  /** Kept for the late placement of a pending participant. */
+  entryDir: string;
+  /** Where this participant walked in (gate mouth or first room centre),
+      before any ring scan or duel spacing.  A co-op run clears its spawn
+      around these (ENGINE_BATCH item 18). */
+  anchorX: number;
+  anchorY: number;
   /** Direction of the exit gate, or "". */
   exitGate: string;
   /** Display name for messages. */
@@ -266,7 +288,8 @@ function newPlayerState(name: string): PlayerState {
     equipped: new Map(), bag: [],
     totalXp: 0, totalGold: 0, totalKills: 0, damageDealt: 0,
     loot: [], collected: [],
-    dead: false, exited: false, absent: false, exitGate: "",
+    dead: false, exited: false, absent: false,
+    pending: false, joinAt: 0, entryDir: "", anchorX: 0, anchorY: 0, exitGate: "",
     name,
     pvpDamage: 0, deathSeq: 0,
   };
@@ -350,6 +373,10 @@ export class DungeonSession {
       they can be walked in lockstep (fog spec section 3b). */
   private hiddenMoves: GameAction[] = [{ type: "wait" }];
   private hiddenPending: boolean[] = [false];
+  /** Where each participant stood when the current duel round opened
+      (ENGINE_BATCH item 17).  A bump is judged against these. */
+  private roundOpenX: number[] = [];
+  private roundOpenY: number[] = [];
 
   /**
    * The decided duel winner's canonical index, or -1 while undecided.
@@ -373,11 +400,11 @@ export class DungeonSession {
   constructor(seed: string, depth: number, stats: PlayerStats,
               hp: number, maxHp: number, startingPotions: CollectedItem[] = [],
               constraints: Gate[] = [], entryDirection: string = "",
-              entryInventory: EntryInvItem[] = []) {
+              entryInventory: EntryInvItem[] = [], runSalt: string = "") {
     this.init(seed, depth, [{
       stats, hp, maxHp, potions: startingPotions, inventory: entryInventory,
       entryDir: entryDirection,
-    }], constraints);
+    }], constraints, runSalt);
   }
 
   /**
@@ -385,14 +412,17 @@ export class DungeonSession {
    * DungeonGame::CreateMulti.
    */
   static createMulti(seed: string, depth: number, setups: PlayerSetup[],
-                     constraints: Gate[] = []): DungeonSession {
-    return DungeonSession.build(seed, depth, setups, constraints, "coop");
+                     constraints: Gate[] = [],
+                     runSalt: string = ""): DungeonSession {
+    return DungeonSession.build(seed, depth, setups, constraints, "coop",
+                                false, runSalt);
   }
 
   /** createMulti and createDuel: the mode is needed before placement. */
   private static build(seed: string, depth: number, setups: PlayerSetup[],
                        constraints: Gate[], mode: DuelMode,
-                       fog: boolean = false): DungeonSession {
+                       fog: boolean = false,
+                       runSalt: string = ""): DungeonSession {
     const s: DungeonSession = Object.create(DungeonSession.prototype);
     s.players = [];
     s.curTurn = 0;
@@ -420,7 +450,7 @@ export class DungeonSession {
     s.roundIndex = 0;
     s.deathCounter = 0;
     s.duelWinner = -1;
-    s.init(seed, depth, setups, constraints);
+    s.init(seed, depth, setups, constraints, runSalt);
     return s;
   }
 
@@ -430,8 +460,10 @@ export class DungeonSession {
    * Mirrors DungeonGame::ReplayMulti.
    */
   static replayMulti(seed: string, depth: number, setups: PlayerSetup[],
-                     log: LoggedAction[], constraints: Gate[] = []): DungeonSession {
-    const s = DungeonSession.createMulti(seed, depth, setups, constraints);
+                     log: LoggedAction[], constraints: Gate[] = [],
+                     runSalt: string = ""): DungeonSession {
+    const s = DungeonSession.createMulti(seed, depth, setups, constraints,
+                                         runSalt);
     for (const la of log)
       if (!s.processActionBy(la.actor, la.action)) break;
     return s;
@@ -449,9 +481,10 @@ export class DungeonSession {
    */
   static createDuel(seed: string, depth: number, setups: PlayerSetup[],
                     visitId: number, constraints: Gate[] = [],
-                    fog: boolean = false): DungeonSession {
+                    fog: boolean = false,
+                    runSalt: string = ""): DungeonSession {
     const s = DungeonSession.build(seed, depth, setups, constraints, "duel",
-                                   fog);
+                                   fog, runSalt);
     s.duelVisitId = visitId;
     s.phase = "commit";
     s.roundIndex = 0;
@@ -468,16 +501,17 @@ export class DungeonSession {
   static replayDuel(seed: string, depth: number, setups: PlayerSetup[],
                     visitId: number, log: LoggedAction[],
                     constraints: Gate[] = [],
-                    fog: boolean = false): DungeonSession {
+                    fog: boolean = false,
+                    runSalt: string = ""): DungeonSession {
     const s = DungeonSession.createDuel(seed, depth, setups, visitId,
-                                        constraints, fog);
+                                        constraints, fog, runSalt);
     for (const la of log)
       if (!s.processActionBy(la.actor, la.action)) break;
     return s;
   }
 
   private init(seed: string, depth: number, setups: PlayerSetup[],
-               constraints: Gate[]): void {
+               constraints: Gate[], runSalt: string = ""): void {
     this.depth = depth;
     this.players = [];
     this.roundCommits = new Array<string>(setups.length).fill("");
@@ -508,16 +542,36 @@ export class DungeonSession {
     this.curTurn = 0;
 
     // Seed the RNG — must match C++ dungeongame.cpp.
-    this.rng = new MT19937(hashSeedSync(seed + ":game:" + depth));
+    // A visit's run salt (ENGINE_BATCH item 19, `run_salt` from the GSP)
+    // reseeds the monsters and floor loot; the map keeps its own stream.
+    // Mirrors DungeonGame::Build.
+    let gameSeed = seed + ":game:" + depth;
+    if (runSalt !== "") gameSeed += ":" + runSalt;
+    this.rng = new MT19937(hashSeedSync(gameSeed));
 
     // Generate dungeon.  When the segment was discovered with a gate
     // aligned to its neighbour, regenerate with that same constraint so the
     // layout matches the GSP replay byte-for-byte.
     this.dungeon = Dungeon.generate(seed, depth, constraints);
 
-    // Place the participants in canonical order (draws no RNG).
-    for (let i = 0; i < setups.length; i++)
-      this.placePlayer(i, setups[i].entryDir ?? "");
+    // Place the participants in canonical order (draws no RNG).  One who
+    // joins the run in progress (co-op only, spec section 12) is pending:
+    // off the board, and placed only when the log reaches their join
+    // index.  Their coordinates are parked off the map so no placement or
+    // clearance below can see them.
+    for (let i = 0; i < setups.length; i++) {
+      const p = this.players[i];
+      p.entryDir = setups[i].entryDir ?? "";
+      const joinAt = setups[i].joinAt ?? 0;
+      if (this.mode === "coop" && joinAt > 0) {
+        p.pending = true;
+        p.joinAt = joinAt;
+        p.x = -1;
+        p.y = -1;
+        continue;
+      }
+      this.placePlayer(i, p.entryDir);
+    }
 
     // A fog duel is fought in a clean arena: no monsters and no ground
     // items (fog spec section 2).  Either would make one client's world
@@ -527,12 +581,26 @@ export class DungeonSession {
     this.monsters = [];
     this.groundItems = [];
     if (!this.fog) {
-      // Spawn monsters (must match C++ order).
-      this.monsters = spawnMonsters(this.dungeon, depth, this.rng);
-      // Remove any monster that spawned on or near any participant.
+      // Spawn monsters (must match C++ order).  A co-op run spawns for
+      // the participants who walk in at the start, +50% per extra one
+      // (ENGINE_BATCH item 18); later arrivals bring their own share
+      // (spawnReinforcements).  A duel keeps the solo population.
+      let present = 0;
+      for (const p of this.players) if (!p.pending) present++;
+      const count = this.mode === "coop"
+        ? scaledMonsterCount(depth, present) : baseMonsterCount(depth);
+      this.monsters = spawnMonsters(this.dungeon, depth, this.rng, count);
+      // Remove any monster that spawned on or near where a participant
+      // walked in: in co-op the entry spot, so a party at one gate clears
+      // one patch; in a duel the tile they actually stand on.
+      const byAnchor = this.mode === "coop";
       this.monsters = this.monsters.filter(m => {
-        for (const p of this.players)
-          if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5) return false;
+        for (const p of this.players) {
+          if (p.pending) continue;
+          const px = byAnchor ? p.anchorX : p.x;
+          const py = byAnchor ? p.anchorY : p.y;
+          if (Math.abs(m.x - px) + Math.abs(m.y - py) < 5) return false;
+        }
         return true;
       });
 
@@ -551,12 +619,23 @@ export class DungeonSession {
   /**
    * Places participant i on entry (spec section 2a): gate spawn, or a
    * deterministic ring scan around the first room's centre.  Draws no RNG.
-   * Mirrors DungeonGame::PlacePlayer.
+   * `late` is a join in progress: every active participant and every
+   * living monster is then in the way, not only the participants placed
+   * before i.  Mirrors DungeonGame::PlacePlayer.
    */
-  private placePlayer(i: number, entryDir: string): void {
+  private placePlayer(i: number, entryDir: string, late = false): void {
     const p = this.players[i];
 
     const taken = (x: number, y: number): boolean => {
+      if (late) {
+        for (let j = 0; j < this.players.length; j++)
+          if (j !== i && this.isActive(j)
+              && this.players[j].x === x && this.players[j].y === y)
+            return true;
+        for (const m of this.monsters)
+          if (m.alive && m.x === x && m.y === y) return true;
+        return false;
+      }
       for (let j = 0; j < i; j++)
         if (this.players[j].x === x && this.players[j].y === y) return true;
       return false;
@@ -588,6 +667,9 @@ export class DungeonSession {
         cy = Math.floor(HEIGHT / 2);
       }
     }
+
+    this.players[i].anchorX = cx;
+    this.players[i].anchorY = cy;
 
     // A duel spaces its participants out along the way in (pvp spec §2d):
     // participant i stands DUEL_SPAWN_SPACING * i walking steps from its
@@ -841,7 +923,61 @@ export class DungeonSession {
 
   private isActive(i: number): boolean {
     const p = this.players[i];
-    return !p.dead && !p.exited && !p.absent;
+    return !p.dead && !p.exited && !p.absent && !p.pending;
+  }
+
+  /** Joined a run in progress and not yet walked in (spec section 12). */
+  isPlayerPending(i: number): boolean { return this.players[i].pending; }
+
+  /**
+   * Walks in every pending participant whose join index the log has just
+   * reached (spec section 12).  Logs nothing and moves no turn.  Mirrors
+   * DungeonGame::ActivateDue.
+   */
+  private activateDue(): void {
+    // A run that is already over admits nobody: with no one left active
+    // there is no turn for the joiner to take, and they were never on the
+    // board, so settlement treats them as never having entered.
+    if (this.gameOver) return;
+
+    const pos = this.mergedLog.length;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (!p.pending || p.absent || p.joinAt !== pos) continue;
+      // The turn pointer is left alone: the joiner takes their first turn
+      // the next time the cycle passes their index.
+      p.pending = false;
+      this.placePlayer(i, p.entryDir, true);
+      this.spawnReinforcements();
+      this.addMessage(`${p.name || "A partner"} walks in.`, "info");
+    }
+  }
+
+  /**
+   * A seat filled mid-run brings its share of the population (ENGINE_BATCH
+   * item 18): the scaled count for everyone who has walked in so far minus
+   * that for one fewer, drawn from the game stream, never on a living
+   * monster and never within Manhattan 5 of anyone active.  Mirrors
+   * DungeonGame::SpawnReinforcements.
+   */
+  private spawnReinforcements(): void {
+    if (this.fog || this.mode !== "coop") return;
+    let entered = 0;
+    for (const p of this.players) if (!p.pending) entered++;
+    const extra = scaledMonsterCount(this.depth, entered)
+                  - scaledMonsterCount(this.depth, entered - 1);
+    const occupied: [number, number][] = [];
+    for (const m of this.monsters) if (m.alive) occupied.push([m.x, m.y]);
+    const nearSomeone = (x: number, y: number): boolean => {
+      for (let j = 0; j < this.players.length; j++)
+        if (this.isActive(j)
+            && Math.abs(x - this.players[j].x) + Math.abs(y - this.players[j].y) < 5)
+          return true;
+      return false;
+    };
+    for (const m of spawnMonsters(this.dungeon, this.depth, this.rng, extra,
+                                  occupied, nearSomeone))
+      this.monsters.push(m);
   }
 
   /**
@@ -852,7 +988,17 @@ export class DungeonSession {
    * monsters act.  Mirrors DungeonGame::MarkAbsent byte for byte.
    */
   markAbsent(i: number): void {
-    if (i < 0 || i >= this.players.length || !this.isActive(i)) return;
+    if (i < 0 || i >= this.players.length) return;
+
+    // A participant still waiting to walk in (spec section 12) is simply
+    // cancelled: they never reach the board, so there is no turn to pass
+    // on and no one to take off it.
+    if (this.players[i].pending) {
+      this.players[i].absent = true;
+      return;
+    }
+
+    if (!this.isActive(i)) return;
     this.players[i].absent = true;
 
     if (this.firstActive() === -1) {
@@ -990,6 +1136,7 @@ export class DungeonSession {
       this.mergedLog.push({ actor, action });
       this.turnCount++;
       this.advanceTurn(actor);
+      this.activateDue();
       return true;
     }
 
@@ -1175,12 +1322,13 @@ export class DungeonSession {
             this.addMessage(`${this.who(actor)} miss${this.players.length > 1 ? "es" : ""} ${target.name}!`, "combat");
           }
           valid = true;
-        } else if (this.mode === "duel" && this.playerAt(nx, ny) !== -1
-                   && this.playerAt(nx, ny) !== actor) {
-          // Moving into a hostile participant is an attack (pvp spec §4).
-          // In co-op the same tile is simply blocked, which is what every
-          // existing replay verified against.
-          const victim = this.playerAt(nx, ny);
+        } else if (this.mode === "duel"
+                   && this.opponentAtRoundOpen(nx, ny, actor) !== -1) {
+          // Moving into a hostile participant is an attack (pvp spec §4),
+          // judged against where they stood when the round opened
+          // (ENGINE_BATCH item 17), so a bump at a tile the opponent is
+          // stepping off this same round still lands.
+          const victim = this.opponentAtRoundOpen(nx, ny, actor);
           const d = this.players[victim];
           const result = playerAttackPlayer(p.stats, d.stats, this.rng);
           if (result.hit) {
@@ -1200,7 +1348,20 @@ export class DungeonSession {
             this.addMessage(`${this.who(actor)} misses ${this.who(victim)}!`, "combat");
           }
           valid = true;
+        } else if (this.mode === "coop" && this.playerAt(nx, ny) !== -1
+                   && this.playerAt(nx, ny) !== actor) {
+          // Bumping an ally swaps places (ENGINE_BATCH item 16).  playerAt
+          // sees only the active, so the dead, absent, exited and pending
+          // can never be swapped with.
+          const ally = this.players[this.playerAt(nx, ny)];
+          ally.x = p.x;
+          ally.y = p.y;
+          p.x = nx;
+          p.y = ny;
+          valid = true;
         } else if (this.isWalkable(nx, ny, actor)) {
+          // In a duel a tile the opponent only entered this round is not a
+          // bump: it is occupied, and the move is played as a wait.
           p.x = nx;
           p.y = ny;
           valid = true;
@@ -1227,7 +1388,11 @@ export class DungeonSession {
         for (let step = 0; step < TRAVEL_MAX_STEPS; step++) {
           const nx = p.x + dx;
           const ny = p.y + dy;
-          if (!this.isWalkable(nx, ny, actor)) {
+          // In a duel the opponent's round-open tile is theirs for the
+          // whole round, exactly as for a bump.
+          if (!this.isWalkable(nx, ny, actor)
+              || (this.mode === "duel"
+                  && this.opponentAtRoundOpen(nx, ny, actor) !== -1)) {
             if (step === 0) return false;
             break;
           }
@@ -1659,14 +1824,27 @@ export class DungeonSession {
     return walk;
   }
 
-  /** Decides the mode of the round that is about to start.  Mirrors
-      DungeonGame::BeginRound. */
+  /** Decides the mode of the round that is about to start, and records
+      where everyone stands as it opens.  Mirrors DungeonGame::BeginRound. */
   private beginRound(): void {
     this.roundHidden = this.fog && this.players.length === 2
                        && this.isActive(0) && this.isActive(1)
                        && !this.sees(this.players[0].x, this.players[0].y,
                                      this.players[1].x, this.players[1].y);
     this.hiddenPending.fill(false);
+    this.roundOpenX = this.players.map(p => p.x);
+    this.roundOpenY = this.players.map(p => p.y);
+  }
+
+  /** The active participant other than `self` who stood on (x,y) when the
+      round opened, or -1.  Duels only.  Mirrors
+      DungeonGame::OpponentAtRoundOpen. */
+  private opponentAtRoundOpen(x: number, y: number, self: number): number {
+    for (let j = 0; j < this.players.length; j++)
+      if (j !== self && this.isActive(j) && j < this.roundOpenX.length
+          && this.roundOpenX[j] === x && this.roundOpenY[j] === y)
+        return j;
+    return -1;
   }
 
   /**
