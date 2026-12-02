@@ -13,7 +13,8 @@
 import { MT19937 } from "./rng.js";
 import { hashSeedSync, sha256Hex } from "./hash.js";
 import { Dungeon, Gate, Tile, WIDTH, HEIGHT } from "./dungeon.js";
-import { Monster, spawnMonsters } from "./monsters.js";
+import { Monster, spawnMonsters, baseMonsterCount, scaledMonsterCount }
+  from "./monsters.js";
 import { PlayerStats, playerAttackMonster, monsterAttackPlayer,
          playerAttackPlayer } from "./combat.js";
 import { lookupItem, getSpawnableItems } from "./items.js";
@@ -245,6 +246,11 @@ export interface PlayerState {
   joinAt: number;
   /** Kept for the late placement of a pending participant. */
   entryDir: string;
+  /** Where this participant walked in (gate mouth or first room centre),
+      before any ring scan or duel spacing.  A co-op run clears its spawn
+      around these (ENGINE_BATCH item 18). */
+  anchorX: number;
+  anchorY: number;
   /** Direction of the exit gate, or "". */
   exitGate: string;
   /** Display name for messages. */
@@ -283,7 +289,7 @@ function newPlayerState(name: string): PlayerState {
     totalXp: 0, totalGold: 0, totalKills: 0, damageDealt: 0,
     loot: [], collected: [],
     dead: false, exited: false, absent: false,
-    pending: false, joinAt: 0, entryDir: "", exitGate: "",
+    pending: false, joinAt: 0, entryDir: "", anchorX: 0, anchorY: 0, exitGate: "",
     name,
     pvpDamage: 0, deathSeq: 0,
   };
@@ -575,13 +581,26 @@ export class DungeonSession {
     this.monsters = [];
     this.groundItems = [];
     if (!this.fog) {
-      // Spawn monsters (must match C++ order).
-      this.monsters = spawnMonsters(this.dungeon, depth, this.rng);
-      // Remove any monster that spawned on or near any participant.
+      // Spawn monsters (must match C++ order).  A co-op run spawns for
+      // the participants who walk in at the start, +50% per extra one
+      // (ENGINE_BATCH item 18); later arrivals bring their own share
+      // (spawnReinforcements).  A duel keeps the solo population.
+      let present = 0;
+      for (const p of this.players) if (!p.pending) present++;
+      const count = this.mode === "coop"
+        ? scaledMonsterCount(depth, present) : baseMonsterCount(depth);
+      this.monsters = spawnMonsters(this.dungeon, depth, this.rng, count);
+      // Remove any monster that spawned on or near where a participant
+      // walked in: in co-op the entry spot, so a party at one gate clears
+      // one patch; in a duel the tile they actually stand on.
+      const byAnchor = this.mode === "coop";
       this.monsters = this.monsters.filter(m => {
-        for (const p of this.players)
-          if (!p.pending && Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5)
-            return false;
+        for (const p of this.players) {
+          if (p.pending) continue;
+          const px = byAnchor ? p.anchorX : p.x;
+          const py = byAnchor ? p.anchorY : p.y;
+          if (Math.abs(m.x - px) + Math.abs(m.y - py) < 5) return false;
+        }
         return true;
       });
 
@@ -648,6 +667,9 @@ export class DungeonSession {
         cy = Math.floor(HEIGHT / 2);
       }
     }
+
+    this.players[i].anchorX = cx;
+    this.players[i].anchorY = cy;
 
     // A duel spaces its participants out along the way in (pvp spec §2d):
     // participant i stands DUEL_SPAWN_SPACING * i walking steps from its
@@ -926,8 +948,36 @@ export class DungeonSession {
       // the next time the cycle passes their index.
       p.pending = false;
       this.placePlayer(i, p.entryDir, true);
+      this.spawnReinforcements();
       this.addMessage(`${p.name || "A partner"} walks in.`, "info");
     }
+  }
+
+  /**
+   * A seat filled mid-run brings its share of the population (ENGINE_BATCH
+   * item 18): the scaled count for everyone who has walked in so far minus
+   * that for one fewer, drawn from the game stream, never on a living
+   * monster and never within Manhattan 5 of anyone active.  Mirrors
+   * DungeonGame::SpawnReinforcements.
+   */
+  private spawnReinforcements(): void {
+    if (this.fog || this.mode !== "coop") return;
+    let entered = 0;
+    for (const p of this.players) if (!p.pending) entered++;
+    const extra = scaledMonsterCount(this.depth, entered)
+                  - scaledMonsterCount(this.depth, entered - 1);
+    const occupied: [number, number][] = [];
+    for (const m of this.monsters) if (m.alive) occupied.push([m.x, m.y]);
+    const nearSomeone = (x: number, y: number): boolean => {
+      for (let j = 0; j < this.players.length; j++)
+        if (this.isActive(j)
+            && Math.abs(x - this.players[j].x) + Math.abs(y - this.players[j].y) < 5)
+          return true;
+      return false;
+    };
+    for (const m of spawnMonsters(this.dungeon, this.depth, this.rng, extra,
+                                  occupied, nearSomeone))
+      this.monsters.push(m);
   }
 
   /**

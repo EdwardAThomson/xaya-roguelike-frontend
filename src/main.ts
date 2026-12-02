@@ -303,7 +303,10 @@ let moves: MoveClient | null = null;
  *  swaps the two, and a duel bump is judged against round-open positions
  *  (PARITY-COOP-SWAP, PARITY-DUEL-BUMP). Fresh per-visit seed: the game
  *  stream is salted with the visit's `run_salt`, the map is not
- *  (PARITY-SALT).
+ *  (PARITY-SALT). Monster scaling: a co-op run spawns base * (n + 1) / 2
+ *  for the n who walk in at the start, each later arrival brings their
+ *  seat's share, and the opening clear is around entry spots (the
+ *  re-pinned PARITY-COOP lines).
  */
 const CLIENT_RULES_VERSION = 4;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
@@ -319,8 +322,11 @@ const CLIENT_RULES_VERSION = 4;
  *  every participant, so someone who joins and never runs a client can
  *  still be abandoned normally instead of freezing their opponent until
  *  the void timeout. This client's own opening confirm is unchanged and
- *  becomes a duplicate. */
-const CLIENT_BANKING_VERSION = 4;
+ *  becomes a duplicate.
+ *  5: rewards scale with the party (backend ENGINE_BATCH group D): a
+ *  co-op run's population, and so its pools, grows by half the solo count
+ *  per extra participant, and every visit is freshly populated. */
+const CLIENT_BANKING_VERSION = 5;
 
 /**
  * Null while the versions agree (or the GSP is too old to say), otherwise

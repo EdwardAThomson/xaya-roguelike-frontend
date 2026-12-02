@@ -151,29 +151,40 @@ const COOP_FIXTURE_SEED = "coop-parity-4";
 const COOP_FIXTURE_DEPTH = 2;
 const COOP_FIXTURE_VISIT_ID = 7;
 const COOP_FIXTURE_LOG =
-  "0 equip 3 weapon;1 wait;0 move 1 0;1 move 1 0;0 move 1 0;1 move 0 -1;" +
-  "0 move 1 0;1 move 0 -1;0 move 1 -1;1 move 0 1;0 move 0 -1;1 move 1 1;" +
-  "0 move 0 -1;1 move 1 1;0 move 0 -1;1 move 1 0;0 use health_potion;" +
-  "1 move 1 0;0 move 0 -1;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 pickup;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
-  "1 move 1 0;0 move 1 1;1 move 1 0;0 move 1 -1;1 move 1 -1;0 move 1 -1;" +
-  "1 move 1 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;1 move 0 -1;0 move 1 0;" +
-  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;" +
-  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move -1 -1;1 move 0 -1;" +
-  "0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;" +
-  "0 move -1 1;1 move 0 -1;0 move -1 1;1 move 0 -1;0 move -1 0;1 move 0 1;" +
-  "0 move -1 1;1 move 0 1;0 move -1 1;1 move 0 1;0 move -1 1;1 move 1 1;" +
-  "0 move 0 1;1 move 1 1;0 move 0 1;1 move 1 1;0 move 0 1;1 move 1 1;" +
-  "0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;" +
-  "0 move 0 1;1 move 1 0;0 move 0 1;1 move 1 0;0 gate;1 move 1 0;" +
-  "1 use health_potion;1 move 1 0;1 move -1 0;1 move -1 0;1 move -1 0;" +
-  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;" +
-  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 1;1 move -1 1;" +
-  "1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;1 move 0 1;" +
-  "1 move 0 1;1 move 0 1;1 gate;";
+  "0 equip 3 weapon;1 wait;0 move 0 1;1 move 0 1;0 move 1 1;1 move 1 1;" +
+  "0 pickup;1 move 1 -1;0 move 0 -1;1 move 1 0;0 move 1 -1;1 wait;" +
+  "0 move 1 0;1 move 1 -1;0 move 1 -1;1 move 1 0;0 move 0 -1;1 wait;" +
+  "0 move 0 -1;1 wait;0 use health_potion;1 wait;0 move 0 -1;1 wait;" +
+  "0 move 1 1;1 wait;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;" +
+  "0 move 1 1;1 move 1 -1;0 move 1 1;1 move 1 1;0 move 1 0;1 move 1 1;" +
+  "0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;" +
+  "0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 -1;1 move 1 0;" +
+  "0 move 1 0;1 move 1 -1;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;" +
+  "0 move 1 0;1 move 1 0;0 move 1 -1;1 move 1 0;0 move 1 -1;1 wait;" +
+  "0 move 1 -1;1 wait;0 move 1 -1;1 wait;0 move 1 0;1 wait;0 move 1 0;" +
+  "1 wait;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 -1;0 move 1 0;1 wait;0 move 1 0;1 wait;0 move 1 0;1 wait;" +
+  "0 move 0 -1;1 wait;0 move 0 -1;1 wait;0 move 0 -1;1 wait;0 move 0 -1;" +
+  "1 wait;0 move 1 -1;1 move 1 -1;0 move 1 0;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 0;0 move 0 -1;1 move 1 -1;0 move 1 -1;1 move 1 1;0 move 1 0;" +
+  "1 move 1 1;0 pickup;1 move 1 1;0 move -1 -1;1 move 1 1;0 move -1 -1;" +
+  "1 move 0 -1;0 move -1 -1;1 move -1 -1;0 move 0 -1;1 move -1 -1;" +
+  "0 move 1 -1;1 move -1 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 1 0;1 move 0 -1;0 move 1 0;" +
+  "1 move 0 -1;0 move 1 0;1 move -1 -1;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;" +
+  "1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 0;1 move -1 0;0 move 1 -1;" +
+  "1 pickup;0 move 0 -1;1 move -1 0;0 move 1 -1;1 pickup;0 move 1 -1;" +
+  "1 move -1 0;0 move 0 -1;1 move -1 0;0 move 1 -1;1 move -1 0;" +
+  "0 move 0 -1;1 move -1 0;0 move 0 -1;1 move -1 0;0 move 0 -1;" +
+  "1 move -1 0;0 move 0 -1;1 move -1 0;0 move -1 -1;1 move -1 0;" +
+  "0 move -1 0;1 move -1 0;0 move -1 -1;1 move -1 0;0 gate;1 move -1 0;" +
+  "1 move -1 0;1 move -1 0;1 move -1 0;1 move -1 -1;1 move 0 -1;" +
+  "1 move 0 -1;1 move 1 -1;1 move 1 0;1 move 1 0;1 move 1 -1;1 move 0 -1;" +
+  "1 move 0 -1;1 move -1 -1;1 move -1 0;1 move -1 0;1 move -1 0;" +
+  "1 move -1 0;1 move -1 0;1 pickup;1 move -1 0;1 gate;";
 
 function coopFixtureSetups(): PlayerSetup[] {
   return [
@@ -232,10 +243,10 @@ export function runCoopParityVector(): boolean {
 
   const expected =
     "PARITY-COOP" +
-    " p0[survived=1 xp=44 gold=2 kills=3 hp=95 maxHp=100 dmg=106 exit=south]" +
-    " p1[survived=1 xp=58 gold=6 kills=3 hp=102 maxHp=105 dmg=137 exit=south]" +
-    " pools[xp=102 gold=4] turns=132" +
-    " hash=3d92df40b001849551cc05dd5efc77905a9fe9dc59c92e46313e639425b6ab71";
+    " p0[survived=1 xp=115 gold=12 kills=8 hp=70 maxHp=100 dmg=272 exit=north]" +
+    " p1[survived=1 xp=22 gold=0 kills=1 hp=97 maxHp=105 dmg=52 exit=west]" +
+    " pools[xp=137 gold=2] turns=199" +
+    " hash=ce9e62f789a81ad0953721481348e0b2a9cd865f5aa05137ec9d88d8b4f93ee3";
   const ok = line === expected;
   console.log(`[coop-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS co-op engine diverged"}`);
   return ok;
@@ -246,9 +257,22 @@ export function runCoopParityVector(): boolean {
    pinned solo continuation to a gate. */
 const ABSENT_PREFIX = 60;
 const ABSENT_SUFFIX_LOG =
-  "0 move -1 0;0 move -1 1;0 move -1 0;0 move -1 1;0 move -1 1;0 move -1 1;" +
-  "0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;0 move 0 1;" +
-  "0 move 0 1;0 move 0 1;0 gate;";
+  "0 move 1 -1;0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 -1;0 move 1 -1;" +
+  "0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 0;0 move 0 -1;" +
+  "0 use health_potion;0 move 0 -1;0 move 0 -1;0 move 0 -1;0 move 0 -1;" +
+  "0 move 1 -1;0 move 1 0;0 move 1 -1;0 move 1 1;0 move 1 1;0 move 1 1;" +
+  "0 move 1 1;0 move 1 1;0 move 1 1;0 move 0 -1;0 move 1 -1;0 move 1 0;" +
+  "0 pickup;0 move -1 -1;0 move -1 -1;0 move -1 -1;0 move -1 -1;" +
+  "0 move -1 -1;0 move 0 -1;0 move 0 -1;0 move -1 -1;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 pickup;0 move -1 0;0 pickup;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 move -1 0;0 move -1 -1;0 move 0 -1;" +
+  "0 move 0 -1;0 move 1 -1;0 move 1 0;0 move 1 0;0 move 1 -1;0 move 0 -1;" +
+  "0 move 0 -1;0 move -1 -1;0 move -1 0;0 move -1 0;0 move -1 0;" +
+  "0 move -1 0;0 move -1 0;0 pickup;0 move -1 0;0 gate;";
 
 export function runAbsentParityVector(): boolean {
   const full = parseCanonicalLog(COOP_FIXTURE_LOG.replace(/;/g, "\n"));
@@ -279,9 +303,9 @@ export function runAbsentParityVector(): boolean {
   console.log(line);
   const expected =
     "PARITY-COOP-ABSENT" +
-    " p0[survived=1 absent=0 xp=43 gold=0 kills=2 hp=95 dmg=101 exit=south]" +
-    " p1[survived=0 absent=1 xp=0 gold=4 kills=1 hp=105 dmg=1 exit=]" +
-    " turns=75 hash=fc4fa9c95fa60f93a14798ae4da7a618995deb07f6927ced08521bdcf998c602";
+    " p0[survived=1 absent=0 xp=113 gold=12 kills=7 hp=68 dmg=262 exit=west]" +
+    " p1[survived=0 absent=1 xp=0 gold=0 kills=0 hp=105 dmg=0 exit=]" +
+    " turns=145 hash=dd4a33e2f719adda657571de8b6819e202518a8c1bbf0da44ebefe0d197b708b";
   const ok = line === expected && s.gameOver;
   console.log(`[absent-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS absent-partner handling diverged"}`);
   return ok;
@@ -351,8 +375,8 @@ export function runFreshSeedVector(): boolean {
                ` items=${salted.groundItems.length}` +
                ` pop=${sha256Hex(population(salted))}`;
   console.log(line);
-  if (line !== "PARITY-SALT salt=42:00ab12cd monsters=12 items=6" +
-               " pop=563f3bd74bccf044c6e9202341a81f4d23f16121ae00fcfac3fa55ba81c9ac50")
+  if (line !== "PARITY-SALT salt=42:00ab12cd monsters=18 items=10" +
+               " pop=3d7335d6a8efe130de2b48b33834ea6d58e898a9ef2821583bc14c92148c6303")
     ok = false;
   console.log(`[fresh-seed] ${ok ? "✓ OK" : "✗ FAIL — C++/TS run salt diverged"}`);
   return ok;
@@ -418,8 +442,8 @@ export function runJoinInProgressVector(): boolean {
 
   const expected =
     "PARITY-COOP-JOIN at=6 spawn p0[25,38] p1[25,37]" +
-    " p0[survived=1 xp=0 gold=0 kills=0 hp=74 dmg=0 exit=north]" +
-    " p1[survived=1 xp=0 gold=0 kills=0 hp=100 dmg=0 exit=north]" +
+    " p0[survived=1 xp=0 gold=0 kills=0 hp=78 dmg=0 exit=north]" +
+    " p1[survived=1 xp=0 gold=0 kills=0 hp=101 dmg=0 exit=north]" +
     " turns=110 hash=36e95278c47f137df1c57db9e02dad0f9bee18009f215f886c0d02b092fa0434";
   const ok = line === expected && s.gameOver;
 
@@ -440,15 +464,20 @@ export function runJoinInProgressVector(): boolean {
 /* Pinned compact form of the co-op fixture (backend
    tests/compact_actions_tests.cpp): the encoder must emit exactly this. */
 const COOP_FIXTURE_COMPACT =
-  "0:e3,weapon;1:w;0:m6;1:m6;0:m6;1:m8;0:m6;1:m8;0:m9;1:m2;0:m8;1:m3;0:m8;" +
-  "1:m3;0:m8;1:m6;0:uhealth_potion;1:m6;0:m8;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;" +
-  "1:m6;0:m6;1:p;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;" +
-  "1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m3;1:m6;0:m9;1:m9;0:m9;" +
-  "1:m9;0:m8;1:m9;0:m8;1:m8;0:m6;1:m9;0:m9;1:m9;0:m9;1:m8;0:m8;1:m8;0:m9;" +
-  "1:m8;0:m7;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m1;1:m8;0:m4;" +
-  "1:m2;0:m1;1:m2;0:m1;1:m2;0:m1;1:m3;0:m2;1:m3;0:m2;1:m3;0:m2;1:m3;0:m2;" +
-  "1:m6;0:m2;1:m6;0:m2;1:m6;0:m2;1:m6;0:m2;1:m6;0:g;1:m6;1:uhealth_potion;" +
-  "1:m6;1:m4*13;1:m1*2;1:m2*8;1:g";
+  "0:e3,weapon;1:w;0:m2;1:m2;0:m3;1:m3;0:p;1:m9;0:m8;1:m6;0:m9;1:w;0:m6;" +
+  "1:m9;0:m9;1:m6;0:m8;1:w;0:m8;1:w;0:uhealth_potion;1:w;0:m8;1:w;0:m3;" +
+  "1:w;0:m9;1:m9;0:m9;1:m9;0:m3;1:m9;0:m3;1:m3;0:m6;1:m3;0:m6;1:m6;0:m6;" +
+  "1:m6;0:m6;1:m6;0:m6;1:m6;0:m6;1:m6;0:m9;1:m6;0:m6;1:m9;0:m6;1:m6;0:m6;" +
+  "1:m6;0:m6;1:m6;0:m9;1:m6;0:m9;1:w;0:m9;1:w;0:m9;1:w;0:m6;1:w;0:m6;1:w;" +
+  "0:m9;1:m9;0:m9;1:m9;0:m9;1:m9;0:m6;1:w;0:m6;1:w;0:m6;1:w;0:m8;1:w;" +
+  "0:m8;1:w;0:m8;1:w;0:m8;1:w;0:m9;1:m9;0:m6;1:m9;0:m9;1:m6;0:m8;1:m9;" +
+  "0:m9;1:m3;0:m6;1:m3;0:p;1:m3;0:m7;1:m3;0:m7;1:m8;0:m7;1:m7;0:m8;1:m7;" +
+  "0:m9;1:m7;0:m8;1:m8;0:m8;1:m8;0:m9;1:m8;0:m6;1:m8;0:m6;1:m8;0:m6;1:m7;" +
+  "0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;" +
+  "0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m6;1:m4;0:m9;1:p;" +
+  "0:m8;1:m4;0:m9;1:p;0:m9;1:m4;0:m8;1:m4;0:m9;1:m4;0:m8;1:m4;0:m8;1:m4;" +
+  "0:m8;1:m4;0:m8;1:m4;0:m7;1:m4;0:m4;1:m4;0:m7;1:m4;0:g;1:m4*4;1:m7;" +
+  "1:m8*2;1:m9;1:m6*2;1:m9;1:m8*2;1:m7;1:m4*5;1:p;1:m4;1:g";
 
 export function runCompactEncodingVector(): boolean {
   const log = parseCanonicalLog(COOP_FIXTURE_LOG.replace(/;/g, "\n"));
