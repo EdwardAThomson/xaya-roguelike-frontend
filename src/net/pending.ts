@@ -53,10 +53,14 @@ export async function waitForMove(
   const timeoutMs = opts.timeoutMs ?? 60000;
   const pollMs = opts.pollMs ?? 250;
 
-  const startHeight = connection.state.currentHeight;
-  connection.refresh();
-
+  // Count blocks from a height read AFTER the move went out.  The cached
+  // height can be a poll interval old, and on a busy chain (an auto-miner,
+  // other players' moves) the chain may already stand two blocks past it
+  // while the move's own block is still being processed, which reported
+  // applied moves as rejected.
   const start = Date.now();
+  await connection.refreshAndWait();
+  const startHeight = connection.state.currentHeight;
   while (true) {
     const s: PendingState = {
       player: connection.state.player,
