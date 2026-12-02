@@ -137,7 +137,8 @@ export const DUEL_FOE_GRACE_MS = 600;
  * hidden round's end-to-end time with headroom.  Measured with the PSI
  * worker in headless Chromium over an in-memory relay (npm run psi:worker):
  * 0.6 s on average and 0.9 s at most from a choice to its answer, nearly all
- * of it the two 0.3 s flights.  A real relay adds three hops on top.
+ * of it the two 0.3 s flights.  On a local devnet relay (npm run duel:fog):
+ * 0.62 to 0.85 s, with no auto-waits.  A remote relay adds its round trips.
  */
 export const FOG_TICK_MS = 4500;
 export const FOG_FOE_GRACE_MS = 2000;
@@ -147,7 +148,7 @@ export const FOG_FOE_GRACE_MS = 2000;
  * opening is where the opponent suddenly appears, and it ends on each
  * client only when its audit has replayed every hidden round (about 0.3 s a
  * round on the worker, so about 3 s for a ten-round stretch; the page keeps
- * running meanwhile).  The two clients
+ * running meanwhile.  On the devnet a four-round opening took 1.1 to 1.2 s).  The two clients
  * finish at different moments, and the faster one's commitment can be
  * waiting before the slower one has drawn the opponent at all.  This
  * allowance is added to both ordinary deadlines for that round, counted
