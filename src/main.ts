@@ -63,7 +63,7 @@ import {
 } from "./net/validator.js";
 import { waitForMove, MoveOutcome } from "./net/pending.js";
 import { showErrorModal, showModal, showConfirmModal, showChoiceModal, showAmountModal,
-         showStakeModal, showProgressModal, type ItemStakeRow } from "./ui/modal.js";
+         showStakeModal, showProgressModal, escapeHtml, type ItemStakeRow } from "./ui/modal.js";
 import { showOverlay, hideOverlay } from "./ui/overlay.js";
 import { lookupItem } from "./game/items.js";
 
@@ -5263,7 +5263,7 @@ function duelOutcomeLine(): string {
     if (session.gameOver) turnLine = duel ? duelOutcomeLine() : "Run over.";
     else if (me().dead || me().exited) turnLine = "Spectating until the run ends.";
     else if (duel && coop.fogProblem !== null)
-      turnLine = `This duel has stopped: ${coop.fogProblem}. ` +
+      turnLine = `This duel has stopped: ${escapeHtml(coop.fogProblem)}. ` +
                  `It can only end by the timeout now.`;
     else if (duel) {
       // A duel round asks for one choice and then runs itself, so the
@@ -5286,7 +5286,7 @@ function duelOutcomeLine(): string {
     else if (coop.myTurn) turnLine = "Your move.";
     else turnLine = `Waiting for ${coop.waitingOn}...`;
     const relay = coop.transportError
-      ? `<div style="color:#c44;font-size:11px">Relay: ${coop.transportError}</div>` : "";
+      ? `<div style="color:#c44;font-size:11px">Relay: ${escapeHtml(coop.transportError)}</div>` : "";
     const cp = partnerCheckpoint();
     let cpLine = "";
     if (!session.gameOver) {
@@ -5345,7 +5345,7 @@ function duelOutcomeLine(): string {
   if (session.gameOver && (coop || coopSolo)) {
     if (coopSettleError) {
       endButtons = `
-        <div style="margin-top:6px;color:#c44;font-size:11px">${coopSettleError}</div>
+        <div style="margin-top:6px;color:#c44;font-size:11px">${escapeHtml(coopSettleError)}</div>
         <button data-action="coop-settle-retry" class="action-btn action-enter" ${busy ? "disabled" : ""}>Retry settlement</button>`;
     } else {
       endButtons = `<div style="margin-top:6px;color:#888;font-size:11px">${coopSolo ? "Settling alone on-chain..." : coop!.me === 0 ? "Settling on-chain (you submit once your partner confirms)..." : "Confirming on-chain; the host settles..."}</div>`;
@@ -5457,7 +5457,9 @@ function updateDungeonMessages(): void {
 
   const recent = session.messages.slice(-8);
   el.innerHTML = recent.map(m =>
-    `<div class="msg-${m.type}">${m.text}</div>`
+    // Escaped: a message can quote another player's bytes (a relayed
+    // action's type, a malformed PSI body), and this is innerHTML.
+    `<div class="msg-${m.type}">${escapeHtml(m.text)}</div>`
   ).join("");
   el.scrollTop = el.scrollHeight;
 }

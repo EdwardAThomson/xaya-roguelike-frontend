@@ -23,7 +23,8 @@ import { FogStretch, FogWire, mapSightCap } from "./fog.js";
 import { SIGHT_CELLS, SIGHT_RADIUS } from "../psi/fog.js";
 import { initPsi } from "../psi/backend.js";
 import { PsiEngine, inlinePsi } from "../psi/engine.js";
-import { finalise, message1, message2, message3, prepare, reply } from "../psi/fog.js";
+import { finalise, message1, message2, message3, positionElements, prepare, psiSeed, reply,
+         sightElements } from "../psi/fog.js";
 import { auditPeer } from "../psi/audit.js";
 
 function sleep(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
@@ -317,15 +318,33 @@ function padIsPublicAndConstant(): void {
   console.log(`[fog-pad] cap ${cap} from the map alone (open field ${SIGHT_CELLS}); `
               + `both flights carry exactly ${8 * cap} tags`);
 
+  // And the bytes a duellist sends are the same length whatever it sees:
+  // one tile a step (a dead end) or the cap itself (the widest view).
+  const walk = Array.from({ length: 8 }, () => ({ x: 40, y: 20 }));
+  const lengths = [1, 8, 36, cap].map(n => {
+    const cells = Array.from({ length: n }, (_, i) => ({ x: 30 + (i % 10), y: 10 + Math.floor(i / 10) }));
+    const p = prepare({
+      visitId: VISIT_ID, round: 3, participant: 1, seed: psiSeed(VISIT_ID, 3, 1, SALTS[1]),
+      sight: sightElements(VISIT_ID, 3, walk.map(() => cells), cap),
+      positions: positionElements(VISIT_ID, 3, walk), sightCap: cap,
+    });
+    return p.tags.length + p.blinded.length;
+  });
+  if (new Set(lengths).size !== 1)
+    throw new Error(`[fog-pad] flight length varies with what is seen: [${lengths}]`);
+  console.log(`[fog-pad] a flight is ${lengths[0]} bytes whether 1, 8, 36 or ${cap} tiles a step are seen`);
+
   // A peer that pads differently, or an older client that sends no pad,
   // stops the duel as a version mismatch, not as an accusation.
-  for (const [what, pad] of [["a different pad", cap + 1], ["no pad (older client)", undefined]] as
-       [string, number | undefined][]) {
+  for (const [what, pad] of [["a different pad", cap + 1], ["no pad (older client)", undefined],
+                             ["a pad that is markup", "<img src=x onerror=alert(1)>"]] as
+       [string, unknown][]) {
     const m = directPair((from, w) => {
-      if (from === 0 && w.kind === "m1") (w as { pad?: number }).pad = pad;
+      if (from === 0 && w.kind === "m1") (w as { pad?: unknown }).pad = pad;
       return w;
     });
-    if (!m.halts[1] || !m.halts[1].includes("same version") || m.frauds[1])
+    if (!m.halts[1] || !m.halts[1].includes("same version") || m.frauds[1]
+          || m.halts[1].includes("<"))
       throw new Error(`[fog-pad] ${what}: halt "${m.halts[1]}", fraud "${m.frauds[1]}"`);
     if (m.closed[1] || m.sessions[1].mergedLog.length !== 0)
       throw new Error(`[fog-pad] ${what}: wrote rounds anyway`);

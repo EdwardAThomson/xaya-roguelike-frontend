@@ -309,7 +309,11 @@ export class FogStretch {
       client computes a different set size, so it is another version. */
   private samePad(w: { pad?: unknown }): boolean {
     if (w.pad === this.cap) return true;
-    const reason = `the opponent's client pads sight sets to ${String(w.pad ?? "197 (an older version)")}`
+    // Only a number is echoed: `pad` is the peer's bytes, and this reason
+    // is shown to the player.
+    const theirs = typeof w.pad === "number" && Number.isSafeInteger(w.pad)
+      ? String(w.pad) : "197 (an older version)";
+    const reason = `the opponent's client pads sight sets to ${theirs}`
       + ` a step and this one to ${this.cap}, so the two cannot play a hidden round:`
       + " both players need the same version of the game";
     if (!this.fraud) { this.halt(reason); this.hooks.onHalt?.(reason); }
