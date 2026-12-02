@@ -1,7 +1,8 @@
 /**
  * End-to-end co-op run: two players in two browser contexts against ONE
  * devnet stack.  Alice confirms a segment (gate-walks in and out), hosts a
- * co-op visit on it; Bob joins; both play the shared dungeon over the
+ * co-op visit on it (active at once, backend spec section 12); Bob joins it
+ * in progress and appears at alice's next checkpoint; both play the shared dungeon over the
  * proxy relay (each client applies both players' actions in the canonical
  * round order); both exit through a gate; Bob confirms the merged log
  * (`sc`) and Alice settles it (`s`).  Asserts the two clients held the
@@ -250,6 +251,14 @@ try {
     A.until(st => !!st.coop, 30000, "alice coop runner"),
     B.until(st => !!st.coop, 30000, "bob coop runner"),
   ]);
+  // Co-op visits are active from the host's first step (backend spec
+  // section 12), so bob walks in as a late joiner: alice's runner starts
+  // alone and takes him on once his join is pinned to her next checkpoint.
+  const both = st => st.coop?.names?.length === 2;
+  await Promise.all([
+    A.until(both, 60000, "bob to arrive in alice's run"),
+    B.until(both, 60000, "bob's run to show both players"),
+  ]);
   const sa = await A.state(), sb = await B.state();
   if (!sa.coop || !sb.coop) throw new Error("runners did not start");
   if (JSON.stringify(sa.coop.names) !== JSON.stringify(sb.coop.names)) fail("participant order differs");
@@ -307,8 +316,8 @@ try {
   if (!visit2) { fail("no second visit id"); throw new Error("host2"); }
   await B.call("coopJoin", visit2, dir);
   await Promise.all([
-    A.until(st => !!st.coop, 30000, "alice coop runner (2)"),
-    B.until(st => !!st.coop, 30000, "bob coop runner (2)"),
+    A.until(st => st.coop?.names?.length === 2, 60000, "alice coop runner (2)"),
+    B.until(st => st.coop?.names?.length === 2, 60000, "bob coop runner (2)"),
   ]);
   ok(`visit #${visit2} active, both runners up`);
 
