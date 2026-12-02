@@ -492,6 +492,120 @@ async function reloadRebuildsTheDuel(): Promise<void> {
   console.log("[duel-reload] ✓ OK");
 }
 
+/** localStorage for node: one store for both seats, as two tabs in one
+    browser profile share one. */
+class MemoryStorage {
+  private m = new Map<string, string>();
+  get length(): number { return this.m.size; }
+  key(i: number): string | null { return [...this.m.keys()][i] ?? null; }
+  getItem(k: string): string | null { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string): void { this.m.set(k, String(v)); }
+  removeItem(k: string): void { this.m.delete(k); }
+  clear(): void { this.m.clear(); }
+  keys(): string[] { return [...this.m.keys()]; }
+  snapshot(): Map<string, string> { return new Map(this.m); }
+  restore(s: Map<string, string>): void { this.m = new Map(s); }
+}
+
+/**
+ * Both seats of a duel in one browser profile, with a reload in the middle
+ * of a round.
+ *
+ * Each runner stores its sealed choice in localStorage so a reload can
+ * still open its commitment.  The key used to name only the visit and the
+ * round, so two tabs overwrote each other: the second seat to commit
+ * restored the first seat's choice as its own, counted the round as
+ * chosen and never committed, and the duel stalled.  Here both runners
+ * share one store, bob commits a round, reloads before alice has chosen,
+ * alice then commits the same round, and the rebuilt bob must reveal its
+ * OWN salt.  The driver keeps pressing for bob straight after the reload,
+ * which also covers a press landing before the rebuilt tab has read the
+ * relay.  The duel has to finish, agree, and replay.
+ */
+async function twoSeatsOneProfileSurviveAReload(): Promise<void> {
+  const storage = new MemoryStorage();
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const had = g.localStorage;
+  g.localStorage = storage;
+  try {
+    const rng = new Lcg(23);
+    const names = ["alice", "bob"];
+    const relay = new MemoryRelay(rng, 6);
+    const make = () => DungeonSession.createDuel("duel-two-tabs", 3, setups(), VISIT_ID);
+    const sessions = [make(), make()];
+    const runner = (i: number) => new CoopRunner({
+      session: sessions[i], me: i, names, transport: relay.transport(names[i]),
+      tickMs: 3600000, foeGraceMs: 3600000, pollMs: 5, onChange: () => {},
+    });
+    const runners = [runner(0), runner(1)];
+    for (const r of runners) r.start();
+
+    // Alice sits out round RELOAD_ROUND until bob has reloaded.
+    const RELOAD_ROUND = 3;
+    let holdAlice = true;
+    let reloading = false;
+    let reloaded = false;
+    const deadline = Date.now() + 20000;
+    while (!sessions.every(s => s.gameOver)) {
+      if (Date.now() > deadline)
+        throw new Error(`[duel-two-tabs] stalled at round ${sessions[0].roundIndex}/` +
+                        `${sessions[1].roundIndex} (phase ${sessions[0].phase}/` +
+                        `${sessions[1].phase}); reloaded: ${reloaded}`);
+      for (let i = 0; i < 2 && !reloading; i++) {
+        if (!runners[i].myChoicePending) continue;
+        if (i === 0 && holdAlice && sessions[0].roundIndex === RELOAD_ROUND) continue;
+        runners[i].submitLocal(towardOpponent(sessions[i], i));
+      }
+      // Bob has sealed the held round: reload him before alice chooses.
+      if (!reloaded && sessions[1].roundIndex === RELOAD_ROUND
+          && !runners[1].myChoicePending && sessions[1].phase === "commit") {
+        reloading = true;
+        await sleep(30);                     // bob's commit reaches the relay
+        const kept = storage.snapshot();     // stop() clears; a reload does not
+        runners[1].stop();
+        storage.restore(kept);
+        sessions[1] = make();
+        runners[1] = runner(1);
+        runners[1].start();
+        reloaded = true;
+        reloading = false;
+        holdAlice = false;
+      }
+      await sleep(4);
+    }
+    const quiet = Date.now() + 200;
+    while (Date.now() < quiet) await sleep(20);
+    for (const r of runners) r.stop();
+
+    if (!reloaded) throw new Error("[duel-two-tabs] the duel ended before the reload");
+    // A press in the reloaded tab before it has read the relay must not go
+    // out on an ordinal it already used.
+    const sent = new Set<string>();
+    for (const m of relay.log) {
+      const k = `${m.from}/${m.n}`;
+      if (sent.has(k)) throw new Error(`[duel-two-tabs] ${k} was sent twice`);
+      sent.add(k);
+    }
+    const hashes = sessions.map(s => settleLogHash(VISIT_ID, s.mergedLog));
+    if (hashes[0] !== hashes[1])
+      throw new Error(`[duel-two-tabs] clients diverged\n  ${hashes[0]}\n  ${hashes[1]}`);
+    if (sessions[0].duelWinner !== sessions[1].duelWinner || sessions[0].duelWinner < 0)
+      throw new Error(`[duel-two-tabs] winners ${sessions[0].duelWinner} vs ${sessions[1].duelWinner}`);
+    const replay = DungeonSession.replayDuel("duel-two-tabs", 3, setups(), VISIT_ID,
+                                             sessions[0].mergedLog, []);
+    if (replay.duelWinner !== sessions[0].duelWinner)
+      throw new Error("[duel-two-tabs] the log does not replay to the live outcome");
+    if (storage.keys().some(k => k.startsWith(`rog:duelchoice:${VISIT_ID}:`)))
+      throw new Error(`[duel-two-tabs] stored choices left behind: ${storage.keys().join(", ")}`);
+    console.log(`[duel-two-tabs] ${sessions[0].mergedLog.length} entries over ` +
+                `${sessions[0].roundIndex} rounds, reloaded bob at round ${RELOAD_ROUND}, ` +
+                `winner ${sessions[0].duelWinner}`);
+    console.log("[duel-two-tabs] ✓ OK");
+  } finally {
+    g.localStorage = had;
+  }
+}
+
 async function main(): Promise<void> {
   for (const seed of [1, 2, 3]) await runScenario(seed);
   console.log("[duel-runtime] ✓ OK");
@@ -499,6 +613,7 @@ async function main(): Promise<void> {
   await onePressIsOneRound();
   await arrowKeysCanFight();
   await reloadRebuildsTheDuel();
+  await twoSeatsOneProfileSurviveAReload();
 }
 
 // An unhandled rejection makes `node dist/net/duel_test.js` exit non-zero,

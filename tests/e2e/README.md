@@ -123,7 +123,12 @@ the frontend built (`npx tsc` → `dist/`), the xayax venv at
   `ROG_B` to reuse existing characters (they need gold to stake),
   `ROG_VIDEO=<dir>` to record each player's browser to a `.webm` there,
   `ROG_ONLY_DUEL=1` to stop after the fought-out duel and skip the stall
-  scenario.
+  scenario. `npm run duel:fog` hosts it as a fog duel; add
+  `ROG_SHOTS=<dir>` to screenshot both screens (play view and the Map's
+  Dungeon tab) at a hidden round, first contact, contact lost and a few
+  rounds later, with each side's message log printed at those moments.
+  For the third, the challenger runs after first contact while the host
+  waits.
 - `npm run duel:evil` — the adversarial duel suite (`duel_adversarial.mjs`):
   no browser, because a Playwright page runs honest code and cannot be made
   to lie. It opens with the stake cheats, each of which must open or join
