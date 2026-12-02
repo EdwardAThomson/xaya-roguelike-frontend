@@ -20,7 +20,8 @@
     "duel:evil": "node tests/e2e/duel_adversarial.mjs",
     "duel:bot": "node tests/e2e/duel_bot.mjs",
     "duel:bots": "node tests/e2e/duel_bots.mjs",
-    "psi:worker": "node tests/e2e/psi_worker.mjs"
+    "psi:worker": "node tests/e2e/psi_worker.mjs",
+    "e2e:hostile": "node tests/e2e/hostile_names.mjs"
   },
   "repository": {
     "type": "git",

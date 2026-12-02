@@ -72,6 +72,13 @@ worker itself in headless Chromium without a devnet. Because of this, **all
 imports must use `.js` extensions** (e.g. `import { MT19937 } from "./rng.js"`)
 even though the sources are `.ts`.
 
+Names, item ids and every other string that comes from the GSP or a peer are
+attacker-controlled (a registered name may contain markup), so anything
+drawn with `innerHTML` must go through `escapeHtml` (`h` in main.ts) at the
+sink. `npm run e2e:hostile` (no devnet) serves the built page from a fake GSP
+whose strings are markup payloads and fails if one becomes an element, an
+attribute or running script.
+
 `src/main.ts` (~1500 lines) is the entry point and owns all DOM wiring, app
 state, and the render loop. The app has two modes:
 
