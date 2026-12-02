@@ -287,6 +287,91 @@ export function runAbsentParityVector(): boolean {
   return ok;
 }
 
+/* Join in progress (backend spec section 12, coop_parity_tests.cpp
+   JoinInProgressVector).  The co-op fixture's two players, both through the
+   south gate, but participant 1 joins Alice's run in progress at
+   JOIN_AT: Alice is standing on the gate mouth when he walks in, so he
+   takes the late ring scan, and from then on rounds are two actions with
+   Bob after Alice. */
+const JOIN_AT = 6;
+const JOIN_FIXTURE_LOG =
+  "0 wait;0 wait;0 wait;0 wait;0 wait;0 wait;0 wait;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 1 -1;0 move 0 -1;1 move 1 -1;0 move 1 -1;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 0;0 move 1 -1;1 move 1 -1;0 move 1 0;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 1 -1;" +
+  "0 move 1 -1;1 move -1 -1;0 move 1 -1;1 move 1 -1;0 move -1 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 1 -1;0 move 1 -1;1 move 1 -1;0 move 1 -1;1 move 0 -1;" +
+  "0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 1 0;0 move 1 -1;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;" +
+  "1 move 1 0;0 move 1 0;1 move 1 0;0 move 1 0;1 move 1 -1;0 move 1 0;" +
+  "1 move 0 -1;0 move 1 -1;1 move 1 -1;0 move 0 -1;1 move 1 -1;" +
+  "0 move 1 -1;1 move 0 -1;0 move 1 -1;1 move 1 -1;0 move 0 -1;" +
+  "1 move 0 -1;0 move 1 -1;1 move 0 -1;0 move 0 -1;1 move 0 -1;" +
+  "0 move 0 -1;1 move 0 -1;0 move 0 -1;1 move -1 -1;0 move 0 -1;" +
+  "1 move -1 0;0 move -1 -1;1 move -1 -1;0 move -1 0;1 gate;0 move -1 -1;" +
+  "0 gate;";
+
+export function runJoinInProgressVector(): boolean {
+  const setups = coopFixtureSetups();
+  setups[0].entryDir = "south";
+  setups[1].entryDir = "south";
+  setups[1].joinAt = JOIN_AT;
+  const log = parseCanonicalLog(JOIN_FIXTURE_LOG.replace(/;/g, "\n"));
+
+  const s = DungeonSession.createMulti(COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, setups);
+  let spawn = "";
+  for (let k = 0; k < log.length; k++) {
+    if (s.isPlayerPending(1) !== k < JOIN_AT) {
+      console.log(`[join-parity] ✗ FAIL — pending state wrong before entry ${k}`);
+      return false;
+    }
+    if (!s.processActionBy(log[k].actor, log[k].action)) {
+      console.log(`[join-parity] ✗ FAIL — entry ${k} rejected`);
+      return false;
+    }
+    if (k + 1 === JOIN_AT)
+      spawn = `p0[${s.players[0].x},${s.players[0].y}] p1[${s.players[1].x},${s.players[1].y}]`;
+  }
+
+  const claims = computeClaims(s);
+  let line = `PARITY-COOP-JOIN at=${JOIN_AT} spawn ${spawn}`;
+  for (let i = 0; i < s.playerCount; i++) {
+    const p = s.players[i];
+    const c = claims[i];
+    line += ` p${i}[survived=${c.survived ? 1 : 0} xp=${c.xp} gold=${c.gold}` +
+            ` kills=${c.kills} hp=${p.hp} dmg=${p.damageDealt} exit=${p.exitGate}]`;
+  }
+  line += ` turns=${s.turnCount}`;
+  line += ` hash=${settleLogHash(COOP_FIXTURE_VISIT_ID, s.mergedLog)}`;
+  console.log(line);
+
+  const expected =
+    "PARITY-COOP-JOIN at=6 spawn p0[25,38] p1[25,37]" +
+    " p0[survived=1 xp=0 gold=0 kills=0 hp=74 dmg=0 exit=north]" +
+    " p1[survived=1 xp=0 gold=0 kills=0 hp=100 dmg=0 exit=north]" +
+    " turns=110 hash=36e95278c47f137df1c57db9e02dad0f9bee18009f215f886c0d02b092fa0434";
+  const ok = line === expected && s.gameOver;
+
+  // A join cancelled before its index never reaches the board.
+  const c = DungeonSession.createMulti(COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH,
+                                       coopFixtureSetups().map((su, i) =>
+                                         i === 1 ? { ...su, joinAt: 3 } : su));
+  c.processActionBy(0, { type: "wait" });
+  c.markAbsent(1);
+  let cancelOk = true;
+  for (let k = 0; k < 5; k++) cancelOk = c.processActionBy(0, { type: "wait" }) && cancelOk;
+  cancelOk = cancelOk && c.isPlayerPending(1) && !c.isPlayerActive(1);
+
+  console.log(`[join-parity] ${ok && cancelOk ? "✓ OK" : "✗ FAIL — C++/TS join in progress diverged"}`);
+  return ok && cancelOk;
+}
+
 /* Pinned compact form of the co-op fixture (backend
    tests/compact_actions_tests.cpp): the encoder must emit exactly this. */
 const COOP_FIXTURE_COMPACT =
@@ -1404,6 +1489,7 @@ const results = [
   runSplitPoolVectors(),
   runCoopParityVector(),
   runAbsentParityVector(),
+  runJoinInProgressVector(),
   runCompactEncodingVector(),
   runSpawnParityVectors(),
   runDuelClaimVector(),

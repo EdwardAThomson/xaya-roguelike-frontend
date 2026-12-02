@@ -180,12 +180,17 @@ export function computeClaims(
 
 /**
  * Wire `results` array for the multiplayer `s` move: one entry per
- * participant, tagged with the player name, in canonical order.
+ * participant who walked in, tagged with the player name, in canonical
+ * order.  A joiner the log never reached (backend coop spec section 12)
+ * is released by the GSP without a result, and a claim for them is
+ * refused, so they are left out here.
  */
 export function toWireResults(
   session: DungeonSession, names: string[], pot = 0,
 ): object[] {
-  return computeClaims(session, pot).map((c, i) => ({ p: names[i], ...c }));
+  return computeClaims(session, pot)
+    .map((c, i) => ({ p: names[i], ...c }))
+    .filter((_, i) => !session.isPlayerPending(i));
 }
 
 /**

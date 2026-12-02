@@ -185,8 +185,18 @@ export interface VisitInfo {
   settled_height?: number;
   depth: number;
   seed: string;
-  /** In join order (NOT canonical order; sort by name for that). */
+  /**
+   * In join order, NOT canonical order: that is `joined_at`, then name,
+   * over everyone not pending (see canonicalNames in main.ts).
+   */
   participants: string[];
+  /**
+   * Where in the merged log each participant walked in (backend coop spec
+   * section 12): 0 from the start, -1 joined a run in progress and still
+   * pending the host's next checkpoint.  Absent from an older GSP, which
+   * reads as 0 for everyone.
+   */
+  joined_at?: Record<string, number>;
   /**
    * The gate each participant walks in through, by name.  Players meet by
    * converging on the segment from their own sides, so each has their own

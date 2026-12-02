@@ -195,6 +195,10 @@ let coopCheckpointN = -1;
 let coopCheckpointAt = 0;
 let coopCheckpointInFlight = false;
 let coopCheckpointTimer: ReturnType<typeof setInterval> | null = null;
+/** The host holds its input while a join it has checkpointed for is pinned. */
+let joinHold = false;
+/** The pending joiners the host last forced a checkpoint for. */
+let joinCheckpointFor = "";
 
 /** The local player's participant state (participant 0 outside co-op). */
 function me(): PlayerState {
@@ -288,8 +292,13 @@ let moves: MoveClient | null = null;
  *  hidden rounds, pinned by the PARITY-FOG lines. Nothing changes for a
  *  visit without the flag. Hidden rounds are played by the runner's
  *  FogStretch (net/fog.ts) over the PSI module (psi/).
+ *  4: the Phase 5 batch (backend docs/ENGINE_BATCH_checklist.md). Join in
+ *  progress: a co-op participant may carry a join index and is pending,
+ *  off the board, until the log reaches it, then placed by the late ring
+ *  scan; canonical order is join index, then name. Pinned by
+ *  PARITY-COOP-JOIN.
  */
-const CLIENT_RULES_VERSION = 3;
+const CLIENT_RULES_VERSION = 4;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
  *  2: asymmetric duel stakes (the host posts a floor, each side escrows its
  *  own amount, the pot is the sum, a void refunds each exactly what they
@@ -1315,7 +1324,10 @@ function joinableVisits(from: SegmentRef): JoinableVisit[] {
   const targets = coopTargets(from);
   const out: JoinableVisit[] = [];
   for (const v of connState?.fullState?.visits ?? []) {
-    if (v.status !== "open") continue;
+    // A duel is joinable only in its lobby; a co-op run at any point,
+    // because it is live from the host's first step (spec section 12).
+    const coopRun = (v.mode ?? "coop") !== "duel";
+    if (v.status !== "open" && !(coopRun && v.status === "active")) continue;
     if (v.initiator === myName) continue;
     if (v.players >= v.max_players) continue;
     const t = targets.find(t => sameSeg(t.seg, v.segment));
@@ -1346,11 +1358,21 @@ function buildExitSettlement(dir: string): Settlement | null {
   };
 }
 
-/** Canonical participant order: ascending UTF-8 byte order (spec section 1). */
-function canonicalNames(names: string[]): string[] {
+/**
+ * Canonical participant order (backend spec section 1, amended by section
+ * 12): by where in the merged log each walked in, then ascending UTF-8 byte
+ * order of the name.  Everyone present from the start has 0, so without a
+ * late joiner this is plain name order; a late joiner sorts after everyone
+ * already in the log and never renumbers a checkpointed action.  A join
+ * still pending (-1) is not in the run yet and is left out.
+ */
+function canonicalNames(names: string[],
+                        joinedAt: Record<string, number> = {}): string[] {
   const enc = new TextEncoder();
   const bytes = new Map(names.map(n => [n, enc.encode(n)] as const));
-  return [...names].sort((a, b) => {
+  const at = (n: string) => joinedAt[n] ?? 0;
+  return names.filter(n => at(n) >= 0).sort((a, b) => {
+    if (at(a) !== at(b)) return at(a) - at(b);
     const x = bytes.get(a)!, y = bytes.get(b)!;
     const len = Math.min(x.length, y.length);
     for (let i = 0; i < len; i++) if (x[i] !== y[i]) return x[i] - y[i];
@@ -1411,6 +1433,13 @@ async function syncCoopFromChain(): Promise<void> {
     if (!v) return;
     if (v.status === "active" && !coop && !coopSolo && !coopSettling) {
       await startCoopRun(v);
+    } else if (v.status === "active" && coop && syncJoins(v) === "restart") {
+      // Someone walked in: rebuild with them, from the relay, exactly as a
+      // reload does.  Nothing is lost; every action is on the relay.
+      coop.stop();
+      coop = null;
+      if (coopCheckpointTimer) { clearInterval(coopCheckpointTimer); coopCheckpointTimer = null; }
+      await startCoopRun(v);
     } else if (v.status !== "active" && v.status !== "open"
                && (coop || coopSolo) && !coopSettling) {
       await finishCoop();
@@ -1427,7 +1456,10 @@ async function syncCoopFromChain(): Promise<void> {
 async function startCoopRun(v: VisitInfo): Promise<void> {
   if (!connState?.player || !connection.rpc || !moves) return;
   const myName = connState.playerName;
-  const names = canonicalNames(v.participants);
+  const joinedAt = v.joined_at ?? {};
+  const names = canonicalNames(v.participants, joinedAt);
+  // Not in the run yet: this player joined it in progress and the host's
+  // next checkpoint has not said where they walk in (spec section 12).
   const meIdx = names.indexOf(myName);
   if (meIdx < 0) return;
   const segInfo = connState.segments.get(segKey(v.segment));
@@ -1440,7 +1472,11 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   for (const n of names) {
     const info = n === myName ? connState.player : await connection.rpc.getplayerinfo(n);
     if (!info) return;
-    setups.push(setupFromPlayer(info, v.entry_directions?.[n] ?? ""));
+    // A late joiner is pending until the log reaches their index, so a
+    // client that rebuilds from the relay replays the host's solo prefix
+    // first and the joiner walks in at exactly that point.
+    setups.push({ ...setupFromPlayer(info, v.entry_directions?.[n] ?? ""),
+                  joinAt: joinedAt[n] ?? 0 });
   }
 
   const constraints = constraintsFor(segInfo);
@@ -1474,6 +1510,7 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   fogWasHidden = false;
   coopCheckpointN = -1;
   coopCheckpointAt = 0;
+  joinHold = false;
   reconnectPromptShown = false;
 
   coop = new CoopRunner({
@@ -1495,7 +1532,11 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   camera.centerOn(m.x, m.y);
 
   const partners = names.filter(n => n !== myName).join(", ");
-  s.addMessage(isFog
+  s.addMessage(!isDuel && names.length === 1
+    ? `Playing ${segName(v.segment)}. The run is open: a neighbour can walk in through any gate and join you.`
+    : !isDuel && (joinedAt[myName] ?? 0) > 0
+    ? `You walk into ${partners}'s run at ${segName(v.segment)}. Rounds: one action each, then the monsters move.`
+    : isFog
     ? `Fog duel with ${partners} at ${segName(v.segment)}. You cannot see each other until one of you comes into view; until then neither of you learns where the other is.`
     : isDuel
     ? `Duel with ${partners} at ${segName(v.segment)}. Each round you both choose in secret, then both moves resolve.`
@@ -1519,16 +1560,16 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
  * live partner never looks abandoned.  Fire-and-forget; the final confirm
  * at game over is sent by coopSettle.
  */
-function maybeCheckpoint(force: boolean): void {
-  if (!coop || !moves || !connState?.playerName || coopSettling || coopCheckpointInFlight) return;
+function maybeCheckpoint(force: boolean): boolean {
+  if (!coop || !moves || !connState?.playerName || coopSettling || coopCheckpointInFlight) return false;
   const s = coop.session;
-  if (s.gameOver) return;
+  if (s.gameOver) return false;
   const n = s.mergedLog.length;
   const now = Date.now();
   const due = force
     || n - coopCheckpointN >= COOP_CHECKPOINT_ACTIONS
     || now - coopCheckpointAt >= COOP_HEARTBEAT_MS;
-  if (!due) return;
+  if (!due) return false;
   coopCheckpointN = n;
   coopCheckpointAt = now;
   coopCheckpointInFlight = true;
@@ -1536,6 +1577,43 @@ function maybeCheckpoint(force: boolean): void {
   moves.settleConfirm(connState.playerName, channelVisitId, hash, n)
     .catch(e => console.warn("checkpoint failed:", e))
     .finally(() => { coopCheckpointInFlight = false; });
+  return true;
+}
+
+/**
+ * Join in progress (backend coop spec section 12), on every poll of an
+ * active co-op run.  The chain cannot know how far into the run the host
+ * is, so a join waits for the host's next checkpoint to say where the
+ * joiner walks in:
+ *
+ *  - The HOST checkpoints the moment it sees a pending join, and holds its
+ *    own input until the chain has pinned it, so the index it pins is the
+ *    log as it stands and nothing the host does meanwhile is overtaken.
+ *  - Once pinned, every client already in the run rebuilds from the relay
+ *    with the joiner pending at that index (the same path a reload takes),
+ *    and the joiner's own client starts exactly the same way.
+ */
+function syncJoins(v: VisitInfo): "restart" | null {
+  if (!coop || coopSolo || coopSettling || v.mode === "duel") return null;
+  const joinedAt = v.joined_at ?? {};
+  const pending = v.participants.filter(n => (joinedAt[n] ?? 0) < 0);
+  const names = canonicalNames(v.participants, joinedAt);
+  if (names.join("\n") !== coop.names.join("\n")) return "restart";
+
+  if (pending.length === 0) {
+    joinHold = false;
+    return null;
+  }
+  if (v.initiator !== connState?.playerName) return null;
+  const key = pending.join("\n");
+  if (joinCheckpointFor !== key && maybeCheckpoint(true)) {
+    joinCheckpointFor = key;
+    joinHold = true;
+    session?.addMessage(
+      `${pending.join(", ")} ${pending.length === 1 ? "is" : "are"} walking in. ` +
+      `Hold on while the chain records where.`, "info");
+  }
+  return null;
 }
 
 /** Runner callback: the shared state changed (own or partner action, relay error). */
@@ -2243,7 +2321,18 @@ function stakePresets(gold: number): Array<[string, number]> {
 function inCoopVisitNow(): boolean {
   const p = connState?.player;
   if (!p?.active_visit) return false;
-  return !!coop || !!coopSolo || coopVisit?.status === "open";
+  return !!coop || !!coopSolo || coopVisit?.status === "open" || walkingIn();
+}
+
+/**
+ * Joined a co-op run in progress and not yet placed in it: the host's next
+ * checkpoint pins where this player walks in (backend coop spec section
+ * 12).  Out of any run meanwhile, and free to leave.
+ */
+function walkingIn(): boolean {
+  const v = coopVisit;
+  const me = connState?.playerName;
+  return !!v && !!me && v.status === "active" && (v.joined_at?.[me] ?? 0) < 0;
 }
 
 async function doCoopHost(dir: string, duelStake?: number,
@@ -2284,26 +2373,32 @@ async function doCoopHost(dir: string, duelStake?: number,
       !!player?.active_visit && sameSeg(player.active_visit.segment, target));
     if (outcome === "applied") {
       if (settlement) teardownRunAfterExit();
-      addOverworldMessage(
-        duelStake === undefined
-          ? `Waiting at the ${dir} gate for a partner to join you in ${segName(target)}.`
-          : `Waiting at the ${dir} gate for a challenger in ${segName(target)}. ` +
-            `Your ${duelStake} gold is in escrow until the duel settles.`,
-        "info");
+      // A co-op run has no lobby any more (backend coop spec section 12):
+      // it is live at once, the next poll starts it, and anyone next door
+      // can walk in later.  Only a duel still waits for its opponent.
+      if (duelStake === undefined) {
+        addOverworldMessage(
+          `Walking into ${segName(target)} through your ${dir} gate. ` +
+          `Anyone next door can join you while you play.`, "info");
+      } else {
+        addOverworldMessage(
+          `Waiting at the ${dir} gate for a challenger in ${segName(target)}. ` +
+          `Your ${duelStake} gold is in escrow until the duel settles.`,
+          "info");
+      }
       // Leaving a run to open a lobby is a big, silent state change: the run
       // ends, the view jumps to the world map, and nothing is happening yet.
       // Without saying so it reads as a crash.
-      if (settlement) {
+      if (settlement && duelStake !== undefined) {
         showModal({
-          title: duelStake === undefined ? "Waiting for a partner" : "Waiting for a challenger",
+          title: "Waiting for a challenger",
           message:
             `Your run settled on the way out, so you kept what you found` +
             (connState.segments.get(segKey(p.segment))?.confirmed
               ? ` and ${segName(p.segment)} is confirmed.` : ".") +
             `\n\nYou are now standing at the ${dir} gate with ${segName(target)} open ` +
             `and waiting. Nothing else happens until someone walks in from their own ` +
-            `side of it` +
-            (duelStake === undefined ? "." : `, matching your ${duelStake} gold stake.`) +
+            `side of it, matching your ${duelStake} gold stake.` +
             `\n\nYou are not in a dungeon while you wait. Cancel from the Co-op tab to ` +
             `go back to playing; it also cancels itself after 100 blocks.`,
           variant: "info",
@@ -2354,8 +2449,13 @@ async function doCoopJoin(visitId: number, dir: string,
       player?.active_visit?.visit_id === visitId);
     if (outcome === "applied") {
       if (settlement) teardownRunAfterExit();
+      const joined = connState.fullState?.visits?.find(x => x.id === visitId);
       addOverworldMessage(
-        `Joined the run in ${segName(target)}. It starts as soon as the party is full.`, "info");
+        joined && (joined.mode ?? "coop") !== "duel" && joined.status === "active"
+          ? `Walking into ${joined.initiator}'s run in ${segName(target)}. ` +
+            `You appear at their next checkpoint.`
+          : `Joined the run in ${segName(target)}. It starts as soon as the party is full.`,
+        "info");
     } else {
       diagnoseCoopRejection("join that run", dir, target);
     }
@@ -2422,6 +2522,15 @@ function handleCoopInput(action: string, dir?: Direction): void {
   if (!coop || !session || !fov || session.gameOver) return;
   const m = me();
   if (m.dead || m.exited) return;  // spectating until the run ends
+  if (joinHold && action !== "gate") {
+    const now = Date.now();
+    if (now - lastInputFullNote > 4000) {
+      lastInputFullNote = now;
+      session.addMessage("Someone is walking in. A moment while the chain records where.", "info");
+      render();
+    }
+    return;
+  }
 
   let a: GameAction | null = null;
   switch (action) {
@@ -4438,6 +4547,17 @@ function renderCoopTabBody(): string {
     const v = coopVisit;
     const vid = p.active_visit.visit_id;
     const where = segName(p.active_visit.segment);
+    if (v && walkingIn()) {
+      return `<div class="players-wrap">
+        ${intro}
+        <div class="players-section-title">Walking into ${where}</div>
+        <div class="coop-panel">
+          <div>${v.initiator}'s run #${vid} is under way.</div>
+          <div class="coop-dim">You appear in it at their next checkpoint, which their client sends as soon as it sees you arrive.</div>
+          <button data-action="coop-leave" data-visit="${vid}" class="action-btn" ${busy ? "disabled" : ""}>Turn back</button>
+        </div>
+      </div>`;
+    }
     if (!v || v.status === "open") {
       const count = v ? v.participants.length : 1;
       const max = connState?.segments.get(segKey(p.active_visit.segment))?.max_players ?? 2;
@@ -4497,7 +4617,7 @@ function renderCoopTabBody(): string {
 
   let joinHtml = "";
   if (joins.length > 0) {
-    joinHtml = `<div class="players-section-title">Waiting for you (${joins.length})</div>` +
+    joinHtml = `<div class="players-section-title">Runs you can walk into (${joins.length})</div>` +
       joins.map(j => {
         const blocked = p.in_channel && onGate !== j.dir;
         // A duel is not a run, and the panel must not let anyone walk into
@@ -4510,6 +4630,8 @@ function renderCoopTabBody(): string {
         const poor = duel && gold < floor;
         const head = duel
           ? `<strong>${j.visit.initiator}</strong> is waiting to duel in ${segName(j.visit.segment)}`
+          : j.visit.status === "active"
+          ? `<strong>${j.visit.initiator}</strong> is playing ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players}): walk in and join them`
           : `<strong>${j.visit.initiator}</strong> is waiting in ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players})`;
         const why = duel
           ? (poor
@@ -4549,7 +4671,7 @@ function renderCoopTabBody(): string {
             : blocked
               ? `You are mid-run, so this settles your current run on the way out and has to ` +
                 `leave by your ${t.dir} gate${gateHint(t.dir)}. Choose one and it fires when you get there.`
-              : "Wait there for someone to walk in: as a partner, or as an opponent."}</div>
+              : "Play it now, open to anyone next door who wants to walk in; or wait there for an opponent."}</div>
           ${armedHere
             ? `<button data-action="coop-disarm" class="action-btn" ${off}>Cancel</button>`
             : `<button data-action="${blocked ? "coop-arm-host" : "coop-host"}" data-dir="${t.dir}"
@@ -4958,7 +5080,8 @@ function updateOverworldStats(): void {
         <div style="margin-top:8px;border-top:1px solid #333;padding-top:8px">
           <div style="color:#8cc;font-weight:bold">Co-op run #${vid} \u00b7 ${where}</div>
           <div style="font-size:11px;color:#aaa">${waiting
-            ? `Waiting for a partner (${v ? v.participants.length : 1}/${connState?.segments.get(segKey(p.active_visit.segment))?.max_players ?? 2}).`
+            ? `Waiting for ${v?.mode === "duel" ? "a challenger" : "a partner"} (${v ? v.participants.length : 1}/${connState?.segments.get(segKey(p.active_visit.segment))?.max_players ?? 2}).`
+            : walkingIn() ? "Walking in at the host's next checkpoint..."
             : (coop ? "Under way." : "Starting...")}</div>
           <button data-action="switch-tab" data-tab="coop" class="action-btn">Open co-op</button>
         </div>`;

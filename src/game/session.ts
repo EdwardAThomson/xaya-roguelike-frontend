@@ -190,6 +190,14 @@ export interface PlayerSetup {
   inventory?: EntryInvItem[];
   /** Entry gate direction ("" = spawn at the room centre / ring). */
   entryDir?: string;
+  /**
+   * Merged-log position at which this participant walks in (co-op join in
+   * progress, backend SPEC_multiplayer_coop.md section 12).  0 or absent =
+   * present from the start.  A positive value leaves them pending, off the
+   * board, until the log reaches exactly that length.  Duels never set it.
+   * Mirrors C++ PlayerSetup::joinAt.
+   */
+  joinAt?: number;
   /** Display name for messages (not part of consensus). */
   name?: string;
 }
@@ -229,6 +237,14 @@ export interface PlayerState {
    * from that point on, banked as a forfeit.
    */
   absent: boolean;
+  /**
+   * Joined a run in progress and not yet walked in (spec section 12):
+   * inactive, off the board, until the log reaches `joinAt`.
+   */
+  pending: boolean;
+  joinAt: number;
+  /** Kept for the late placement of a pending participant. */
+  entryDir: string;
   /** Direction of the exit gate, or "". */
   exitGate: string;
   /** Display name for messages. */
@@ -266,7 +282,8 @@ function newPlayerState(name: string): PlayerState {
     equipped: new Map(), bag: [],
     totalXp: 0, totalGold: 0, totalKills: 0, damageDealt: 0,
     loot: [], collected: [],
-    dead: false, exited: false, absent: false, exitGate: "",
+    dead: false, exited: false, absent: false,
+    pending: false, joinAt: 0, entryDir: "", exitGate: "",
     name,
     pvpDamage: 0, deathSeq: 0,
   };
@@ -515,9 +532,24 @@ export class DungeonSession {
     // layout matches the GSP replay byte-for-byte.
     this.dungeon = Dungeon.generate(seed, depth, constraints);
 
-    // Place the participants in canonical order (draws no RNG).
-    for (let i = 0; i < setups.length; i++)
-      this.placePlayer(i, setups[i].entryDir ?? "");
+    // Place the participants in canonical order (draws no RNG).  One who
+    // joins the run in progress (co-op only, spec section 12) is pending:
+    // off the board, and placed only when the log reaches their join
+    // index.  Their coordinates are parked off the map so no placement or
+    // clearance below can see them.
+    for (let i = 0; i < setups.length; i++) {
+      const p = this.players[i];
+      p.entryDir = setups[i].entryDir ?? "";
+      const joinAt = setups[i].joinAt ?? 0;
+      if (this.mode === "coop" && joinAt > 0) {
+        p.pending = true;
+        p.joinAt = joinAt;
+        p.x = -1;
+        p.y = -1;
+        continue;
+      }
+      this.placePlayer(i, p.entryDir);
+    }
 
     // A fog duel is fought in a clean arena: no monsters and no ground
     // items (fog spec section 2).  Either would make one client's world
@@ -532,7 +564,8 @@ export class DungeonSession {
       // Remove any monster that spawned on or near any participant.
       this.monsters = this.monsters.filter(m => {
         for (const p of this.players)
-          if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5) return false;
+          if (!p.pending && Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < 5)
+            return false;
         return true;
       });
 
@@ -551,12 +584,23 @@ export class DungeonSession {
   /**
    * Places participant i on entry (spec section 2a): gate spawn, or a
    * deterministic ring scan around the first room's centre.  Draws no RNG.
-   * Mirrors DungeonGame::PlacePlayer.
+   * `late` is a join in progress: every active participant and every
+   * living monster is then in the way, not only the participants placed
+   * before i.  Mirrors DungeonGame::PlacePlayer.
    */
-  private placePlayer(i: number, entryDir: string): void {
+  private placePlayer(i: number, entryDir: string, late = false): void {
     const p = this.players[i];
 
     const taken = (x: number, y: number): boolean => {
+      if (late) {
+        for (let j = 0; j < this.players.length; j++)
+          if (j !== i && this.isActive(j)
+              && this.players[j].x === x && this.players[j].y === y)
+            return true;
+        for (const m of this.monsters)
+          if (m.alive && m.x === x && m.y === y) return true;
+        return false;
+      }
       for (let j = 0; j < i; j++)
         if (this.players[j].x === x && this.players[j].y === y) return true;
       return false;
@@ -841,7 +885,33 @@ export class DungeonSession {
 
   private isActive(i: number): boolean {
     const p = this.players[i];
-    return !p.dead && !p.exited && !p.absent;
+    return !p.dead && !p.exited && !p.absent && !p.pending;
+  }
+
+  /** Joined a run in progress and not yet walked in (spec section 12). */
+  isPlayerPending(i: number): boolean { return this.players[i].pending; }
+
+  /**
+   * Walks in every pending participant whose join index the log has just
+   * reached (spec section 12).  Logs nothing and moves no turn.  Mirrors
+   * DungeonGame::ActivateDue.
+   */
+  private activateDue(): void {
+    // A run that is already over admits nobody: with no one left active
+    // there is no turn for the joiner to take, and they were never on the
+    // board, so settlement treats them as never having entered.
+    if (this.gameOver) return;
+
+    const pos = this.mergedLog.length;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (!p.pending || p.absent || p.joinAt !== pos) continue;
+      // The turn pointer is left alone: the joiner takes their first turn
+      // the next time the cycle passes their index.
+      p.pending = false;
+      this.placePlayer(i, p.entryDir, true);
+      this.addMessage(`${p.name || "A partner"} walks in.`, "info");
+    }
   }
 
   /**
@@ -852,7 +922,17 @@ export class DungeonSession {
    * monsters act.  Mirrors DungeonGame::MarkAbsent byte for byte.
    */
   markAbsent(i: number): void {
-    if (i < 0 || i >= this.players.length || !this.isActive(i)) return;
+    if (i < 0 || i >= this.players.length) return;
+
+    // A participant still waiting to walk in (spec section 12) is simply
+    // cancelled: they never reach the board, so there is no turn to pass
+    // on and no one to take off it.
+    if (this.players[i].pending) {
+      this.players[i].absent = true;
+      return;
+    }
+
+    if (!this.isActive(i)) return;
     this.players[i].absent = true;
 
     if (this.firstActive() === -1) {
@@ -990,6 +1070,7 @@ export class DungeonSession {
       this.mergedLog.push({ actor, action });
       this.turnCount++;
       this.advanceTurn(actor);
+      this.activateDue();
       return true;
     }
 
