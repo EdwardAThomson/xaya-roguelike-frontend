@@ -77,7 +77,10 @@ export interface PlayerInfo {
   }>;
   known_spells: string[];
   active_visit:
-    { visit_id: number; segment: SegmentRef; entry_direction: string } | null;
+    { visit_id: number; segment: SegmentRef; entry_direction: string;
+      /** The run salt the engine must seed this visit with (ENGINE_BATCH
+          item 19).  Absent from an older GSP. */
+      run_salt?: string } | null;
 }
 
 export interface SegmentSummary {
@@ -182,11 +185,24 @@ export interface VisitInfo {
   staked_items?: Array<{ item_id: string; quantity: number; worth: number }>;
   created_height: number;
   started_height?: number;
+  /** The run salt every client builds this visit with (ENGINE_BATCH item
+      19); present once the visit is active.  Absent from an older GSP. */
+  run_salt?: string;
   settled_height?: number;
   depth: number;
   seed: string;
-  /** In join order (NOT canonical order; sort by name for that). */
+  /**
+   * In join order, NOT canonical order: that is `joined_at`, then name,
+   * over everyone not pending (see canonicalNames in main.ts).
+   */
   participants: string[];
+  /**
+   * Where in the merged log each participant walked in (backend coop spec
+   * section 12): 0 from the start, -1 joined a run in progress and still
+   * pending the host's next checkpoint.  Absent from an older GSP, which
+   * reads as 0 for everyone.
+   */
+  joined_at?: Record<string, number>;
   /**
    * The gate each participant walks in through, by name.  Players meet by
    * converging on the segment from their own sides, so each has their own

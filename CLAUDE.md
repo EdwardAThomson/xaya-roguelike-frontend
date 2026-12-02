@@ -15,7 +15,9 @@ There is no test framework, linter, or bundler. The automated checks are the
 compiler, `npm test` (compiles, then runs `dist/game/parity_test.js`, the
 cross-language parity vectors pinned against the backend's tests, and
 `dist/net/coop_test.js`, a two-runner convergence test of the co-op runtime
-over an in-memory relay; exit code non-zero on any failure), the Playwright
+over an in-memory relay, and `dist/net/coop_scale_test.js`, which pins that
+round latency is flat in party size from 2 to 8; exit code non-zero on any
+failure), the Playwright
 e2e suites under `tests/e2e/` (need a running devnet; `npm run coop` is the
 two-browser co-op run), and `src/game/hash_test.ts`, whose `runHashTests()`
 is meant to be called from the browser console.
