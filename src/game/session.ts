@@ -394,11 +394,11 @@ export class DungeonSession {
   constructor(seed: string, depth: number, stats: PlayerStats,
               hp: number, maxHp: number, startingPotions: CollectedItem[] = [],
               constraints: Gate[] = [], entryDirection: string = "",
-              entryInventory: EntryInvItem[] = []) {
+              entryInventory: EntryInvItem[] = [], runSalt: string = "") {
     this.init(seed, depth, [{
       stats, hp, maxHp, potions: startingPotions, inventory: entryInventory,
       entryDir: entryDirection,
-    }], constraints);
+    }], constraints, runSalt);
   }
 
   /**
@@ -406,14 +406,17 @@ export class DungeonSession {
    * DungeonGame::CreateMulti.
    */
   static createMulti(seed: string, depth: number, setups: PlayerSetup[],
-                     constraints: Gate[] = []): DungeonSession {
-    return DungeonSession.build(seed, depth, setups, constraints, "coop");
+                     constraints: Gate[] = [],
+                     runSalt: string = ""): DungeonSession {
+    return DungeonSession.build(seed, depth, setups, constraints, "coop",
+                                false, runSalt);
   }
 
   /** createMulti and createDuel: the mode is needed before placement. */
   private static build(seed: string, depth: number, setups: PlayerSetup[],
                        constraints: Gate[], mode: DuelMode,
-                       fog: boolean = false): DungeonSession {
+                       fog: boolean = false,
+                       runSalt: string = ""): DungeonSession {
     const s: DungeonSession = Object.create(DungeonSession.prototype);
     s.players = [];
     s.curTurn = 0;
@@ -441,7 +444,7 @@ export class DungeonSession {
     s.roundIndex = 0;
     s.deathCounter = 0;
     s.duelWinner = -1;
-    s.init(seed, depth, setups, constraints);
+    s.init(seed, depth, setups, constraints, runSalt);
     return s;
   }
 
@@ -451,8 +454,10 @@ export class DungeonSession {
    * Mirrors DungeonGame::ReplayMulti.
    */
   static replayMulti(seed: string, depth: number, setups: PlayerSetup[],
-                     log: LoggedAction[], constraints: Gate[] = []): DungeonSession {
-    const s = DungeonSession.createMulti(seed, depth, setups, constraints);
+                     log: LoggedAction[], constraints: Gate[] = [],
+                     runSalt: string = ""): DungeonSession {
+    const s = DungeonSession.createMulti(seed, depth, setups, constraints,
+                                         runSalt);
     for (const la of log)
       if (!s.processActionBy(la.actor, la.action)) break;
     return s;
@@ -470,9 +475,10 @@ export class DungeonSession {
    */
   static createDuel(seed: string, depth: number, setups: PlayerSetup[],
                     visitId: number, constraints: Gate[] = [],
-                    fog: boolean = false): DungeonSession {
+                    fog: boolean = false,
+                    runSalt: string = ""): DungeonSession {
     const s = DungeonSession.build(seed, depth, setups, constraints, "duel",
-                                   fog);
+                                   fog, runSalt);
     s.duelVisitId = visitId;
     s.phase = "commit";
     s.roundIndex = 0;
@@ -489,16 +495,17 @@ export class DungeonSession {
   static replayDuel(seed: string, depth: number, setups: PlayerSetup[],
                     visitId: number, log: LoggedAction[],
                     constraints: Gate[] = [],
-                    fog: boolean = false): DungeonSession {
+                    fog: boolean = false,
+                    runSalt: string = ""): DungeonSession {
     const s = DungeonSession.createDuel(seed, depth, setups, visitId,
-                                        constraints, fog);
+                                        constraints, fog, runSalt);
     for (const la of log)
       if (!s.processActionBy(la.actor, la.action)) break;
     return s;
   }
 
   private init(seed: string, depth: number, setups: PlayerSetup[],
-               constraints: Gate[]): void {
+               constraints: Gate[], runSalt: string = ""): void {
     this.depth = depth;
     this.players = [];
     this.roundCommits = new Array<string>(setups.length).fill("");
@@ -529,7 +536,12 @@ export class DungeonSession {
     this.curTurn = 0;
 
     // Seed the RNG — must match C++ dungeongame.cpp.
-    this.rng = new MT19937(hashSeedSync(seed + ":game:" + depth));
+    // A visit's run salt (ENGINE_BATCH item 19, `run_salt` from the GSP)
+    // reseeds the monsters and floor loot; the map keeps its own stream.
+    // Mirrors DungeonGame::Build.
+    let gameSeed = seed + ":game:" + depth;
+    if (runSalt !== "") gameSeed += ":" + runSalt;
+    this.rng = new MT19937(hashSeedSync(gameSeed));
 
     // Generate dungeon.  When the segment was discovered with a gate
     // aligned to its neighbour, regenerate with that same constraint so the

@@ -182,7 +182,10 @@ let coopSetup: { seed: string; depth: number; constraints: Gate[];
                  duelVisitId: number | null;
                  /** A fog duel: the rebuild must replay under the same
                      hidden-round rules the run was played under. */
-                 fog: boolean } | null = null;
+                 fog: boolean;
+                 /** The visit's run salt (ENGINE_BATCH item 19): the
+                     rebuild must draw the same monsters and loot. */
+                 runSalt: string } | null = null;
 /**
  * Solo continuation after abandoning a partner (spec section 11): the run
  * was rebuilt at the partner's last checkpoint (`from` actions), the
@@ -296,7 +299,11 @@ let moves: MoveClient | null = null;
  *  progress: a co-op participant may carry a join index and is pending,
  *  off the board, until the log reaches it, then placed by the late ring
  *  scan; canonical order is join index, then name. Pinned by
- *  PARITY-COOP-JOIN.
+ *  PARITY-COOP-JOIN. Walking past each other: a co-op bump into an ally
+ *  swaps the two, and a duel bump is judged against round-open positions
+ *  (PARITY-COOP-SWAP, PARITY-DUEL-BUMP). Fresh per-visit seed: the game
+ *  stream is salted with the visit's `run_salt`, the map is not
+ *  (PARITY-SALT).
  */
 const CLIENT_RULES_VERSION = 4;
 /** What settlement awards; see BANKING_VERSION in rules.hpp.
@@ -1276,9 +1283,12 @@ function startChannelDungeon(
     .map(item => ({ rowid: item.rowid, itemId: item.item_id, slot: item.slot }))
     .sort((a, b) => a.rowid - b.rowid);
 
+  // The visit's run salt (ENGINE_BATCH item 19): fresh monsters and loot
+  // on every visit, exactly as the settlement replay will draw them.
+  const runSalt = p.active_visit?.run_salt ?? "";
   session = new DungeonSession(
     segmentSeed, depth, stats, p.hp, p.max_hp, potions,
-    constraints, entryDirection, entryInventory);
+    constraints, entryDirection, entryInventory, runSalt);
   fov = new FovMap();
   currentFogKey = "seg:" + segmentSeed;
   fov.explored = persistentExplored("seg:" + segmentSeed);
@@ -1488,6 +1498,10 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   // And a fog duel must build a FOG session, for the same reason: the flag
   // is committed on the visit row, never chosen by either client.
   const isFog = isDuel && v.fog === true;
+  // Every visit's monsters and loot are seeded afresh from its id and the
+  // block it went active in (ENGINE_BATCH item 19).  The GSP hands the
+  // salt over ready-made, so no client can derive it differently.
+  const runSalt = v.run_salt ?? "";
   if (isFog) {
     // The one asynchronous step of the PSI module: load its fast backend
     // before the first exchange.  If that fails the module still works on
@@ -1496,8 +1510,9 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
     catch (e) { console.warn("PSI backend failed to load; using the fallback", e); }
   }
   const s = isDuel
-    ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog)
-    : DungeonSession.createMulti(segInfo.seed, segInfo.depth, setups, constraints);
+    ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog,
+                                runSalt)
+    : DungeonSession.createMulti(segInfo.seed, segInfo.depth, setups, constraints, runSalt);
   session = s;
   channelSession = true;
   channelSegment = v.segment;
@@ -1506,7 +1521,8 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   coopSettleError = null;
   coopSolo = null;
   coopSetup = { seed: segInfo.seed, depth: segInfo.depth, constraints, setups, names,
-                me: meIdx, duelVisitId: isDuel ? v.id : null, fog: isFog };
+                me: meIdx, duelVisitId: isDuel ? v.id : null, fog: isFog,
+                runSalt };
   fogWasHidden = false;
   coopCheckpointN = -1;
   coopCheckpointAt = 0;
@@ -1730,9 +1746,10 @@ function continueAlone(): void {
   const s = coopSetup.duelVisitId !== null
     ? DungeonSession.replayDuel(
         coopSetup.seed, coopSetup.depth, coopSetup.setups, coopSetup.duelVisitId,
-        prefix, coopSetup.constraints, coopSetup.fog)
+        prefix, coopSetup.constraints, coopSetup.fog, coopSetup.runSalt)
     : DungeonSession.replayMulti(
-        coopSetup.seed, coopSetup.depth, coopSetup.setups, prefix, coopSetup.constraints);
+        coopSetup.seed, coopSetup.depth, coopSetup.setups, prefix, coopSetup.constraints,
+        coopSetup.runSalt);
   for (let i = 0; i < coopSetup.names.length; i++)
     if (i !== coopSetup.me) s.markAbsent(i);
   session = s;

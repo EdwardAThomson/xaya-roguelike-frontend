@@ -317,6 +317,47 @@ const JOIN_FIXTURE_LOG =
   "1 move -1 0;0 move -1 -1;1 move -1 -1;0 move -1 0;1 gate;0 move -1 -1;" +
   "0 gate;";
 
+/** Who and what a session starts with.  Mirrors Population in the C++. */
+function population(s: DungeonSession): string {
+  let out = "";
+  for (const m of s.monsters) out += `${m.name}@${m.x},${m.y};`;
+  out += "|";
+  for (const g of s.groundItems) out += `${g.itemId}@${g.x},${g.y}*${g.quantity};`;
+  return out;
+}
+
+/* Fresh per-visit seed (ENGINE_BATCH item 19): a run salt reseeds the
+   monsters and loot and leaves the map alone.  Mirrors
+   CoopParityTests.FreshVisitSeedVector. */
+export function runFreshSeedVector(): boolean {
+  const salt = "42:00ab12cd";
+  const plain = DungeonSession.createMulti(
+    COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, coopFixtureSetups());
+  const salted = DungeonSession.createMulti(
+    COOP_FIXTURE_SEED, COOP_FIXTURE_DEPTH, coopFixtureSetups(), [], salt);
+  let ok = true;
+  for (let y = 0; y < HEIGHT && ok; y++)
+    for (let x = 0; x < WIDTH; x++)
+      if (plain.dungeon.getTile(x, y) !== salted.dungeon.getTile(x, y)) {
+        console.log(`[fresh-seed] ✗ FAIL — the salt moved the map at ${x},${y}`);
+        ok = false;
+        break;
+      }
+  if (population(plain) === population(salted)) {
+    console.log("[fresh-seed] ✗ FAIL — the salt did not change the population");
+    ok = false;
+  }
+  const line = `PARITY-SALT salt=${salt} monsters=${salted.monsters.length}` +
+               ` items=${salted.groundItems.length}` +
+               ` pop=${sha256Hex(population(salted))}`;
+  console.log(line);
+  if (line !== "PARITY-SALT salt=42:00ab12cd monsters=12 items=6" +
+               " pop=563f3bd74bccf044c6e9202341a81f4d23f16121ae00fcfac3fa55ba81c9ac50")
+    ok = false;
+  console.log(`[fresh-seed] ${ok ? "✓ OK" : "✗ FAIL — C++/TS run salt diverged"}`);
+  return ok;
+}
+
 /* Walking past each other (ENGINE_BATCH item 16): bumping an ally swaps the
    two.  Mirrors CoopParityTests.SwapVector. */
 export function runSwapVector(): boolean {
@@ -1564,6 +1605,7 @@ const results = [
   runCoopParityVector(),
   runAbsentParityVector(),
   runSwapVector(),
+  runFreshSeedVector(),
   runJoinInProgressVector(),
   runCompactEncodingVector(),
   runSpawnParityVectors(),

@@ -77,7 +77,10 @@ export interface PlayerInfo {
   }>;
   known_spells: string[];
   active_visit:
-    { visit_id: number; segment: SegmentRef; entry_direction: string } | null;
+    { visit_id: number; segment: SegmentRef; entry_direction: string;
+      /** The run salt the engine must seed this visit with (ENGINE_BATCH
+          item 19).  Absent from an older GSP. */
+      run_salt?: string } | null;
 }
 
 export interface SegmentSummary {
@@ -182,6 +185,9 @@ export interface VisitInfo {
   staked_items?: Array<{ item_id: string; quantity: number; worth: number }>;
   created_height: number;
   started_height?: number;
+  /** The run salt every client builds this visit with (ENGINE_BATCH item
+      19); present once the visit is active.  Absent from an older GSP. */
+  run_salt?: string;
   settled_height?: number;
   depth: number;
   seed: string;
