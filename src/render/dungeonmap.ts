@@ -160,6 +160,8 @@ export function drawDungeonMap(
     // Last seen is a memory, not a sighting: shown wherever it has been
     // explored, and faded so it does not read as "there now".
     if (othersLastSeen ? !fov.isExplored(q.x, q.y) : !fov.isVisible(q.x, q.y)) continue;
+    // Before the first contact the session holds the spawn, never seen.
+    if (othersLastSeen && session.roundIndex === 0) continue;
     ctx.globalAlpha = othersLastSeen ? 0.35 : 1;
     const qx = offX + q.x * cell + cell / 2;
     const qy = offY + q.y * cell + cell / 2;

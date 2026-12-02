@@ -47,6 +47,14 @@ const VIDEO_DIR = process.env.ROG_VIDEO || "";
  */
 const FOG = process.env.ROG_FOG === "1";
 const ONLY_DUEL = process.env.ROG_ONLY_DUEL === "1" || FOG;
+/**
+ * ROG_SHOTS=<dir> (with ROG_FOG=1) screenshots both players' screens at
+ * the three moments a fog duel is about: a hidden round, first contact,
+ * and contact lost.  To get the third, the challenger turns and runs
+ * after first contact while the host stands still, until the two are out
+ * of sight again; then the hunt resumes.  Files are <moment>-<name>.png.
+ */
+const SHOTS_DIR = FOG ? (process.env.ROG_SHOTS || "") : "";
 
 const findings = [];
 /** Set once the fight loop is reached; drives one actor's duel move. */
@@ -56,6 +64,35 @@ const fail = (m) => { findings.push(m); console.log("  ✗ " + m); };
 // the picker has something to offer and an item stake is not optional.
 const FRESH = !process.env.ROG_A && !process.env.ROG_B;
 const ok = (m) => console.log("  ✓ " + m);
+
+/**
+ * One step that takes `from` furthest from `foe` by walking distance, or
+ * null when no neighbour is further than where it stands.
+ */
+function fleeStep(walls, from, foe) {
+  const H = walls.length, W = walls[0].length;
+  const dist = new Map([[foe.y * W + foe.x, 0]]);
+  const q = [[foe.x, foe.y]];
+  for (let h = 0; h < q.length; h++) {
+    const [x, y] = q[h];
+    const d = dist.get(y * W + x);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H || walls[ny][nx]) continue;
+        if (dist.has(ny * W + nx)) continue;
+        dist.set(ny * W + nx, d + 1);
+        q.push([nx, ny]);
+      }
+  }
+  let best = null, bestD = dist.get(from.y * W + from.x) ?? 0;
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const d = dist.get((from.y + dy) * W + from.x + dx);
+      if ((dx || dy) && d !== undefined && d > bestD) { bestD = d; best = [dx, dy]; }
+    }
+  return best;
+}
 
 /** Mines blocks on the devnet: the staleness window counts in blocks. */
 async function mineBlocks(blocks) {
@@ -256,6 +293,7 @@ const browser = await chromium.launch({ headless: !!process.env.ROG_HEADLESS });
 const ctxOpts = VIDEO_DIR
   ? { recordVideo: { dir: VIDEO_DIR, size: { width: 1280, height: 720 } },
       viewport: { width: 1280, height: 720 } }
+  : SHOTS_DIR ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }
   : {};
 const ctxA = await browser.newContext(ctxOpts);
 const ctxB = await browser.newContext(ctxOpts);
@@ -425,6 +463,30 @@ try {
   let reportedDeath = false;
   // Fog bookkeeping: what the run must have shown to count as a fog duel.
   const fogSeen = { hidden: 0, open: 0, ahead: false, lostSight: 0 };
+  // ROG_SHOTS: which moments are captured, and whether the challenger is
+  // running away to break contact.
+  const shot = { hidden: false, contact: false, lost: false, lostAfter: false };
+  let fleeing = false;
+  let fleeRounds = 0;
+  // Each moment is the play view, then the Map's Dungeon tab (the minimap,
+  // which draws the opponent's last-seen marker too), and the message log
+  // printed so what the game SAID at that moment is in the run's output.
+  const capture = async (moment) => {
+    await sleep(400);                    // let both pages redraw
+    for (const d of [A, B]) {
+      const file = `${SHOTS_DIR}/${moment}-${d.name}.png`;
+      await d.page.screenshot({ path: file });
+      await d.page.click("#mode-overworld");
+      await d.page.evaluate(() => [...document.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Dungeon")?.click());
+      await sleep(150);
+      await d.page.screenshot({ path: `${SHOTS_DIR}/${moment}-${d.name}-map.png` });
+      await d.page.click("#mode-dungeon");
+      const log = await d.page.$eval("#message-log", (e) => e.innerText);
+      console.log(`   screenshot ${file} (and -map); messages:\n` +
+        log.split("\n").filter((l) => l.trim()).map((l) => `     | ${l}`).join("\n"));
+    }
+  };
   while (Date.now() - t0 < MAX_MS) {
     if (FOG) {
       const states = [await A.state(), await B.state()];
@@ -432,6 +494,24 @@ try {
       if (states.some((s) => !s.coop)) { await sleep(120); continue; }
       const problem = states.map((s) => s.coop.fogProblem).find((p) => p);
       if (problem) { fail(`a client stopped the fog duel: ${problem}`); break; }
+      if (SHOTS_DIR && !states.some((s) => s.modal)) {
+        const hiddenNow = states.every((s) => s.coop.hidden);
+        const openNow = states.every((s) => !s.coop.hidden);
+        if (hiddenNow && !shot.hidden && fogSeen.hidden >= 2) {
+          shot.hidden = true; await capture("1-hidden"); continue;
+        }
+        if (openNow && !shot.contact && fogSeen.hidden > 0) {
+          shot.contact = true; fleeing = true; fleeRounds = 0;
+          await capture("2-first-contact"); continue;
+        }
+        if (hiddenNow && shot.contact && !shot.lost) {
+          shot.lost = true; fleeing = false; await capture("3-contact-lost"); continue;
+        }
+        if (shot.lost && !shot.lostAfter && fogSeen.hidden >= shot.lostAt + 6) {
+          shot.lostAfter = true; await capture("4-still-hidden"); continue;
+        }
+        if (shot.lost && shot.lostAt === undefined) shot.lostAt = fogSeen.hidden;
+      }
       for (let i = 0; i < 2; i++) {
         const d = i === 0 ? A : B;
         const st = states[i], c = st.coop;
@@ -445,6 +525,14 @@ try {
           // The session stands still; the player has walked on.
           if (c.own.x !== selfS.x || c.own.y !== selfS.y) fogSeen.ahead = true;
           const foe = states[1 - i].coop.own;
+          // Once contact has been lost for the screenshots, let the
+          // runner get a few rounds clear before the hunt resumes.
+          if (SHOTS_DIR && shot.lost && !shot.lostAfter) {
+            const away = i === 1 ? fleeStep(walls, c.own, foe) : null;
+            if (away) await d.call("input", "move", away[0], away[1]);
+            else await d.call("input", "wait");
+            continue;
+          }
           const step = bfsStep(walls, c.own.x, c.own.y, foe.x, foe.y);
           if (!step || (!step[0] && !step[1])) await d.call("input", "wait");
           else await d.call("input", "move", step[0], step[1]);
@@ -452,6 +540,16 @@ try {
           if (c.pendingOwn || !c.myTurn || !c.choicePending) continue;
           fogSeen.open++;
           const foe = c.players[1 - c.me];
+          // After first contact the challenger runs and the host waits,
+          // until the two lose sight of each other.  Give up after a while
+          // in an arena with nowhere to hide and fight it out instead.
+          if (fleeing && fleeRounds < 40) {
+            if (i === 1) fleeRounds++;
+            const away = i === 1 ? fleeStep(walls, selfS, foe) : null;
+            if (away) await d.call("input", "move", away[0], away[1]);
+            else await d.call("input", "wait");
+            continue;
+          }
           if (Math.abs(selfS.x - foe.x) <= 1 && Math.abs(selfS.y - foe.y) <= 1)
             await d.call("input", "move", foe.x - selfS.x, foe.y - selfS.y);
           else {

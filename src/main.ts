@@ -1529,7 +1529,10 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   coopSetup = { seed: segInfo.seed, depth: segInfo.depth, constraints, setups, names,
                 me: meIdx, duelVisitId: isDuel ? v.id : null, fog: isFog,
                 runSalt };
-  fogWasHidden = false;
+  // A fog duel starts out of sight (the fog spawn sees to it), so the first
+  // hidden round is not "losing" sight: start as hidden, and the message
+  // only fires after the two have actually been in contact.
+  fogWasHidden = isFog;
   coopCheckpointN = -1;
   coopCheckpointAt = 0;
   joinHold = false;
@@ -3668,8 +3671,12 @@ function renderDungeon(): void {
       const q = session.players[i];
       if (q.dead || q.exited) continue;
       // In a hidden stretch the session only knows where the opponent was
-      // last seen.  Draw that as a faded memory, never as a sighting.
+      // last seen.  Draw that as a faded memory, never as a sighting.  Not
+      // before the first contact, though: then the session still holds the
+      // opponent's spawn, which this player never saw, and walking into the
+      // room later would show a ghost of someone long gone.
       const lastSeen = hiddenOwnPosition() !== null;
+      if (lastSeen && session.roundIndex === 0) continue;
       if (lastSeen ? !fov.isExplored(q.x, q.y) : !fov.isVisible(q.x, q.y)) continue;
       ctx.globalAlpha = lastSeen ? 0.35 : 1;
       drawPartner(ctx, camera, q.x, q.y, session.isDuel());
@@ -5085,7 +5092,9 @@ function updateOverworldStats(): void {
   // Location readout: the segment the player is actually in (the visit's
   // segment while in a channel) plus its world coordinates, so the
   // sidebar agrees with the map and tile view.
-  const locSeg = playerLocationSegment(p);
+  // A multiplayer run never sets in_channel, so while this client is
+  // playing one, the run's segment is where the player is.
+  const locSeg = coop && p.active_visit ? p.active_visit.segment : playerLocationSegment(p);
   // Unambiguous location label: the hub is a named safe zone; every other
   // segment shows its world coordinates and depth.
   const locName = isHub(locSeg)
@@ -5105,7 +5114,7 @@ function updateOverworldStats(): void {
       const waiting = !v || v.status === "open";
       coopLobby = `
         <div style="margin-top:8px;border-top:1px solid #333;padding-top:8px">
-          <div style="color:#8cc;font-weight:bold">Co-op run #${vid} \u00b7 ${where}</div>
+          <div style="color:#8cc;font-weight:bold">${v?.mode === "duel" ? (v.fog ? "Fog duel" : "Duel") : "Co-op run"} #${vid} \u00b7 ${where}</div>
           <div style="font-size:11px;color:#aaa">${waiting
             ? `Waiting for ${v?.mode === "duel" ? "a challenger" : "a partner"} (${v ? v.participants.length : 1}/${connState?.segments.get(segKey(p.active_visit.segment))?.max_players ?? 2}).`
             : walkingIn() ? "Walking in at the host's next checkpoint..."
@@ -5316,7 +5325,7 @@ function updateOverworldMessages(): void {
 
     for (const pl of fs.players) {
       if (pl.name === connState?.playerName) continue;
-      lines.push(`<div class="msg-info">${pl.name} (Lv${pl.level}) @ seg ${pl.segment}</div>`);
+      lines.push(`<div class="msg-info">${pl.name} (Lv${pl.level}) @ ${isHub(pl.segment) ? "hub" : segName(pl.segment)}</div>`);
     }
   }
 

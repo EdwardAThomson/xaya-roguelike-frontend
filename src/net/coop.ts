@@ -359,14 +359,24 @@ export class CoopRunner {
     this.clearStoredChoices();
   }
 
-  /** Drops this duel's stored salts once the run is over. */
+  /**
+   * Drops this seat's stored salts for the duel once the run is over.  Only
+   * this seat's: a second tab in the same browser profile may hold the
+   * other seat and still be mid-round.  Also drops any key in the old
+   * format (visit and round, no seat) left by a client from before seats
+   * were part of the key.
+   */
   private clearStoredChoices(): void {
     if (!this.session.isDuel()) return;
     try {
-      const prefix = `rog:duelchoice:${this.session.duelVisitId}:`;
+      const visit = `rog:duelchoice:${this.session.duelVisitId}:`;
+      const mine = [`${visit}${this.me}:`, `${visit}fog:${this.me}:`];
+      const legacy = /^\d+$/;
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(prefix)) localStorage.removeItem(k);
+        if (!k || !k.startsWith(visit)) continue;
+        if (mine.some(p => k.startsWith(p)) || legacy.test(k.slice(visit.length)))
+          localStorage.removeItem(k);
       }
     } catch { /* storage unavailable */ }
   }
@@ -811,7 +821,7 @@ export class CoopRunner {
     const st = this.hidden();
     if (st) return st.needChoice && this.hiddenInputReady();
     if (this.fogProblem !== null) return false;
-    return s.isDuel() && !s.gameOver && s.isPlayerActive(this.me)
+    return s.isDuel() && !s.gameOver && s.isPlayerActive(this.me) && this.synced
       && s.phase === "commit" && this.choiceRound !== s.roundIndex;
   }
 
@@ -842,6 +852,11 @@ export class CoopRunner {
       return ok;
     }
     if (this.fogProblem !== null) return false;
+    // Not before this client has seen the relay.  After a reload the
+    // session starts at round 0 until the history is replayed, so a press
+    // in that window would seal round 0 again on an ordinal this client
+    // already used, and the duel could never get past it.
+    if (!this.synced) return false;
     if (s.phase !== "commit") return false;
     if (this.choiceRound === s.roundIndex) return false;   // already sealed
 
@@ -877,6 +892,7 @@ export class CoopRunner {
       this.commitChoice(held);
       return;
     }
+    if (!this.synced) return;     // held until the relay history is in
     if (s.phase !== "commit" || this.choiceRound === s.roundIndex) return;
     if (!s.isPlayerActive(this.me)) { this.intent = null; return; }
 
@@ -910,9 +926,16 @@ export class CoopRunner {
     else if (s.phase === "act") this.emit(this.choice.action);
   }
 
-  /** localStorage key for a sealed duel choice. */
+  /**
+   * localStorage key for a sealed duel choice.  Names the participant: two
+   * tabs in one browser profile can hold both seats of a duel, and with the
+   * round alone as the key each overwrote the other's choice.  pumpDuel then
+   * restored the OPPONENT's sealed choice as its own, so that seat counted
+   * the round as already chosen and never committed, and the duel stalled
+   * until the void timeout (and a reload revealed the wrong salt).
+   */
   private choiceKey(round: number): string {
-    return `rog:duelchoice:${this.session.duelVisitId}:${round}`;
+    return `rog:duelchoice:${this.session.duelVisitId}:${this.me}:${round}`;
   }
 
   /** Persists the sealed choice so a reload can still open its commitment. */
@@ -931,7 +954,8 @@ export class CoopRunner {
    * a fresh choice; a later stretch could also restart from that round.  So
    * the stretch's first round is part of the key, and so is the
    * participant, so two seats in one browser profile cannot overwrite each
-   * other.  Shares the visit prefix, so clearStoredChoices removes these too.
+   * other.  Shares the visit prefix, and clearStoredChoices removes this
+   * seat's along with its open-round keys.
    */
   private fogChoiceKey(base: number, round: number): string {
     return `rog:duelchoice:${this.session.duelVisitId}:fog:${this.me}:${base}:${round}`;
