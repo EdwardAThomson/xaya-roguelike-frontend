@@ -4189,11 +4189,22 @@ function itemStatLine(itemId: string): string {
   return parts.join(", ");
 }
 
+/**
+ * Escapes text for innerHTML.  A player's name is whatever they registered
+ * (the XayaAccounts policy allows any character from U+0020 up, "<"
+ * included), and every other player's page shows it, so a name, and any
+ * other string that did not originate in this client, goes through this on
+ * its way into markup.  Names are escaped only where they are drawn: as
+ * identifiers (moves, comparisons, the relay) they stay exactly as they are.
+ */
+const h = escapeHtml;
+
 function itemIcon(itemId: string): string {
   return lookupItem(itemId)?.icon ?? "📦";
 }
 function itemName(itemId: string): string {
-  return lookupItem(itemId)?.name ?? itemId;
+  // An id this client does not know is shown as it came, so escaped.
+  return lookupItem(itemId)?.name ?? h(itemId);
 }
 function itemColor(itemId: string): string {
   return lookupItem(itemId)?.color ?? "#ccc";
@@ -4399,7 +4410,7 @@ function renderPlayersTabBody(): string {
     const youTag = isYou ? ' <span class="player-you-tag">(you)</span>' : "";
     const badge = pl.in_channel ? ' <span class="player-badge">in dungeon</span>' : "";
     return `<div class="player-row${isYou ? " player-you" : ""}">
-      <span class="player-name">${pl.name}${youTag}${badge}</span>
+      <span class="player-name">${h(pl.name)}${youTag}${badge}</span>
       <span class="player-level">Lv${pl.level}</span>
       <span class="player-loc">${loc}</span>
     </div>`;
@@ -4553,7 +4564,7 @@ function armedBannerHtml(): string {
   const a = armedIntent;
   if (!a) return "";
   return `<div style="margin-top:6px;padding:6px 8px;border:1px solid #66a;border-radius:4px;background:#1b1b28">
-    <div style="color:#aaf;font-size:11px;font-weight:bold">Armed: ${armedLabel(a)} in ${segName(a.seg)}</div>
+    <div style="color:#aaf;font-size:11px;font-weight:bold">Armed: ${h(armedLabel(a))} in ${segName(a.seg)}</div>
     <div style="color:#999;font-size:10px">Walk onto your ${a.dir} gate${gateHint(a.dir)}. It opens by itself when you get there; your current run settles on the way out.</div>
     <button data-action="coop-disarm" class="action-btn" ${busy ? "disabled" : ""}>Cancel</button>
   </div>`;
@@ -4579,7 +4590,7 @@ function renderCoopTabBody(): string {
         ${intro}
         <div class="players-section-title">Walking into ${where}</div>
         <div class="coop-panel">
-          <div>${v.initiator}'s run #${vid} is under way.</div>
+          <div>${h(v.initiator)}'s run #${vid} is under way.</div>
           <div class="coop-dim">You appear in it at their next checkpoint, which their client sends as soon as it sees you arrive.</div>
           <button data-action="coop-leave" data-visit="${vid}" class="action-btn" ${busy ? "disabled" : ""}>Turn back</button>
         </div>
@@ -4594,7 +4605,7 @@ function renderCoopTabBody(): string {
         ${intro}
         <div class="players-section-title">Waiting in ${where}</div>
         <div class="coop-panel">
-          <div>Run #${vid}, ${count} of ${max} players: ${who}</div>
+          <div>Run #${vid}, ${count} of ${max} players: ${h(who)}</div>
           <div class="coop-dim">It starts by itself as soon as the party is full. Anyone standing next to ${where} can walk in.</div>
           <button data-action="coop-leave" data-visit="${vid}" class="action-btn" ${busy ? "disabled" : ""}>${isHost ? "Cancel run" : "Leave run"}</button>
         </div>
@@ -4623,13 +4634,13 @@ function renderCoopTabBody(): string {
             ? "You are down. The run settles once everyone else is done."
             : "Close this and press M to get back to the dungeon.";
     const stuckLine = stuck
-      ? `<div style="color:#c44;font-size:11px">The relay is refusing this client (${stuck}), so the run cannot advance.</div>`
+      ? `<div style="color:#c44;font-size:11px">The relay is refusing this client (${h(stuck)}), so the run cannot advance.</div>`
       : "";
     return `<div class="players-wrap">
       ${intro}
       <div class="players-section-title">${duelRun ? "Duelling in" : "Running"} ${where}</div>
       <div class="coop-panel${duelRun ? " coop-panel-duel" : ""}">
-        <div>Run #${vid} is under way with ${v.participants.join(", ")}.</div>
+        <div>Run #${vid} is under way with ${h(v.participants.join(", "))}.</div>
         <div class="coop-dim">${standing}</div>
         ${stuckLine}
         ${leaveBtn}
@@ -4656,10 +4667,10 @@ function renderCoopTabBody(): string {
         const gold = p.gold ?? 0;
         const poor = duel && gold < floor;
         const head = duel
-          ? `<strong>${j.visit.initiator}</strong> is waiting to duel in ${segName(j.visit.segment)}`
+          ? `<strong>${h(j.visit.initiator)}</strong> is waiting to duel in ${segName(j.visit.segment)}`
           : j.visit.status === "active"
-          ? `<strong>${j.visit.initiator}</strong> is playing ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players}): walk in and join them`
-          : `<strong>${j.visit.initiator}</strong> is waiting in ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players})`;
+          ? `<strong>${h(j.visit.initiator)}</strong> is playing ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players}): walk in and join them`
+          : `<strong>${h(j.visit.initiator)}</strong> is waiting in ${segName(j.visit.segment)} (${j.visit.players}/${j.visit.max_players})`;
         const why = duel
           ? (poor
               ? `They will not take less than ${floor} and you hold ${gold}.`
@@ -4675,11 +4686,11 @@ function renderCoopTabBody(): string {
             : `<button data-action="${blocked ? "coop-arm-join" : "coop-join"}"
                  data-visit="${j.visit.id}" data-dir="${j.dir}"
                  data-seg-x="${j.visit.segment.x}" data-seg-y="${j.visit.segment.y}"
-                 data-who="${j.visit.initiator}"
+                 data-who="${h(j.visit.initiator)}"
                  data-duel="${duel ? 1 : 0}" data-stake="${stake}" data-floor="${floor}"
                  class="action-btn action-enter" ${busy || poor ? "disabled" : ""}>${
                    blocked ? (duel ? "Duel at the gate" : "Join at the gate")
-                           : (duel ? `Duel ${j.visit.initiator}` : `Join ${j.visit.initiator}`)}</button>`}
+                           : h(duel ? `Duel ${j.visit.initiator}` : `Join ${j.visit.initiator}`)}</button>`}
         </div>`;
       }).join("");
   }
@@ -4805,7 +4816,7 @@ function renderCharacterTabBody(): string {
   return `
     <div class="char-wrap">
       <div class="char-header">
-        <span class="char-name">${p.name}</span>
+        <span class="char-name">${h(p.name)}</span>
         <span class="char-level">Level ${p.level}</span>
       </div>
 
@@ -5072,7 +5083,7 @@ function updateOverworldStats(): void {
 
   if (!p) {
     el.innerHTML = `
-      <div style="color:#888">Player "${connState?.playerName}" not found.</div>
+      <div style="color:#888">Player "${h(connState?.playerName ?? "")}" not found.</div>
       ${hasProxy ? `<button data-action="register" class="action-btn" ${busy ? "disabled" : ""}>
         Register Player
       </button>` : ""}`;
@@ -5140,7 +5151,7 @@ function updateOverworldStats(): void {
     if (selNode) {
       selectedInfo += `<div class="stat-row"><span class="stat-label">Depth</span><span class="stat-value">${selNode.depth}</span></div>`;
       if (selNode.discoverer) {
-        selectedInfo += `<div class="stat-row"><span class="stat-label">By</span><span class="stat-value">${selNode.discoverer}</span></div>`;
+        selectedInfo += `<div class="stat-row"><span class="stat-label">By</span><span class="stat-value">${h(selNode.discoverer)}</span></div>`;
       }
     }
 
@@ -5209,7 +5220,7 @@ function updateOverworldStats(): void {
       const heal = def?.healAmount ?? 0;
       potionBtn = `<button data-action="use-item" data-item="${potion.item_id}"
         class="action-btn action-travel" ${busy ? "disabled" : ""}>
-        Use ${def?.name ?? potion.item_id}${heal > 0 ? ` (+${heal} HP)` : ""}
+        Use ${def?.name ?? h(potion.item_id)}${heal > 0 ? ` (+${heal} HP)` : ""}
         \u00d7${potion.quantity}
       </button>`;
     }
@@ -5239,7 +5250,7 @@ function updateOverworldStats(): void {
   }
 
   el.innerHTML = `
-    <div><strong>${p.name}</strong> \u2014 Level ${p.level}</div>
+    <div><strong>${h(p.name)}</strong> \u2014 Level ${p.level}</div>
     <div class="hp-bar">
       <div class="hp-bar-fill" style="width:${hpPct}%; background:${hpColor}"></div>
       <div class="hp-bar-text">HP ${p.hp} / ${p.max_hp}</div>
@@ -5293,7 +5304,7 @@ function updateOverworldInventory(): void {
         : "";
       lines.push(`<div class="inventory-item">
         <span>${itemIcon(item.item_id)} ${itemName(item.item_id)}</span>
-        <span class="slot-equipped">[${item.slot}]</span>
+        <span class="slot-equipped">[${h(item.slot)}]</span>
         ${btn}
       </div>`);
     }
@@ -5310,19 +5321,19 @@ function updateOverworldMessages(): void {
 
   if (fs) {
     if (fs.dungeon_id) {
-      lines.push(`<div class="msg-info">World: ${fs.dungeon_id}</div>`);
+      lines.push(`<div class="msg-info">World: ${h(String(fs.dungeon_id))}</div>`);
     }
     lines.push(`<div class="msg-info">Players: ${fs.players.length} | Segments: ${fs.segments.length}</div>`);
 
     for (const pl of fs.players) {
       if (pl.name === connState?.playerName) continue;
-      lines.push(`<div class="msg-info">${pl.name} (Lv${pl.level}) @ seg ${pl.segment}</div>`);
+      lines.push(`<div class="msg-info">${h(pl.name)} (Lv${pl.level}) @ seg ${h(String(pl.segment))}</div>`);
     }
   }
 
   // Action messages.
   for (const msg of overworldMessages.slice(-10)) {
-    lines.push(`<div class="msg-${msg.type}">${msg.text}</div>`);
+    lines.push(`<div class="msg-${h(msg.type)}">${h(msg.text)}</div>`);
   }
 
   el.innerHTML = lines.length > 0 ? lines.join("") : '<div style="color:#666">Not connected.</div>';
@@ -5377,8 +5388,8 @@ function duelOutcomeLine(): string {
   const loser = session.players[w === 0 ? 1 : 0];
   const how = loser.exited ? "conceded" : "fell";
   return won
-    ? `You win \u2014 ${coop.names[w === 0 ? 1 : 0]} ${how}. Settle to take the pot.`
-    : `You ${how === "conceded" ? "conceded" : "lost"} \u2014 ${coop.names[w]} takes the pot.`;
+    ? `You win \u2014 ${h(coop.names[w === 0 ? 1 : 0])} ${how}. Settle to take the pot.`
+    : `You ${how === "conceded" ? "conceded" : "lost"} \u2014 ${h(coop.names[w])} takes the pot.`;
 }
 
   // Co-op: partner, turn state, projected reward shares, relay health.
@@ -5395,13 +5406,13 @@ function duelOutcomeLine(): string {
         const frac = q.maxHp > 0 ? Math.max(0, q.hp) / q.maxHp : 0;
         const state = q.dead ? "dead" : q.exited ? "conceded" : `${q.hp}/${q.maxHp}`;
         const colour = i === coop!.me ? "#6c6" : "#c66";
-        return `<div class="stat-row"><span class="stat-label">${n}${you}</span>` +
+        return `<div class="stat-row"><span class="stat-label">${h(n)}${you}</span>` +
                `<span class="stat-value">${state}</span></div>` +
                `<div style="height:4px;background:#222;margin:1px 0 3px">` +
                `<div style="height:4px;width:${(frac * 100).toFixed(0)}%;background:${colour}"></div></div>`;
       }
       const state = q.dead ? "dead" : q.exited ? `exited ${q.exitGate}` : `HP ${q.hp}/${q.maxHp}`;
-      return `<div class="stat-row"><span class="stat-label">${n}${you}</span>` +
+      return `<div class="stat-row"><span class="stat-label">${h(n)}${you}</span>` +
              `<span class="stat-value">${state} \u00b7 ${c.kills}K \u00b7 ~${c.xp}xp ~${c.gold}g</span></div>`;
     }).join("");
     const duel = session.isDuel();
@@ -5438,10 +5449,10 @@ function duelOutcomeLine(): string {
     if (!session.gameOver) {
       if (!cp) cpLine = `<div style="color:#666;font-size:10px">Partner has no checkpoint on chain yet.</div>`;
       else if (cp.stale) {
-        cpLine = `<div style="color:#c86;font-size:11px">${cp.name}'s last checkpoint (${cp.n} actions) is ${cp.age} blocks old.</div>` +
+        cpLine = `<div style="color:#c86;font-size:11px">${h(cp.name)}'s last checkpoint (${cp.n} actions) is ${cp.age} blocks old.</div>` +
           `<button data-action="coop-abandon" class="action-btn" ${busy ? "disabled" : ""}>Continue alone from their checkpoint</button>`;
       } else {
-        cpLine = `<div style="color:#666;font-size:10px">${cp.name}'s checkpoint: ${cp.n} actions, ${cp.age} block${cp.age === 1 ? "" : "s"} ago (abandon after ${ABANDON_WINDOW_BLOCKS}).</div>`;
+        cpLine = `<div style="color:#666;font-size:10px">${h(cp.name)}'s checkpoint: ${cp.n} actions, ${cp.age} block${cp.age === 1 ? "" : "s"} ago (abandon after ${ABANDON_WINDOW_BLOCKS}).</div>`;
       }
     }
     // Leaving a live run had no button at all: the only way out was to walk
@@ -5577,7 +5588,7 @@ function updateDungeonInventory(): void {
     lines.push('<div style="color:#666">Nothing equipped</div>');
   } else {
     for (const it of equipped) {
-      lines.push(`<div class="inventory-item"><span>${itemIcon(it.item_id)} ${itemName(it.item_id)}</span><span class="slot-equipped">[${it.slot}]</span></div>`);
+      lines.push(`<div class="inventory-item"><span>${itemIcon(it.item_id)} ${itemName(it.item_id)}</span><span class="slot-equipped">[${h(it.slot)}]</span></div>`);
     }
   }
   lines.push(`<div style="margin-top:6px;color:#888;font-size:11px">Bag: ${bagCount} / ${MAX_INVENTORY} (press I to manage)</div>`);
