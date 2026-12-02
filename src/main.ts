@@ -30,7 +30,8 @@ import { MoveClient, createMoveClient, Settlement } from "./net/moves.js";
 import { layoutSegments, SegmentNode, hitTestSegment } from "./game/overworld.js";
 import { drawOverworld, NODE_SIZE, CELL, PlayerMarker, OverworldView } from "./render/overworld.js";
 import { drawDungeonMap } from "./render/dungeonmap.js";
-import { initPsi } from "./psi/backend.js";
+import { startPsiEngine } from "./psi/worker_client.js";
+import { PsiEngine } from "./psi/engine.js";
 import {
   DEFAULT_GSP_URL, DEFAULT_PROXY_URL, isHostedOrigin,
   ABANDON_WINDOW_BLOCKS, COOP_CHECKPOINT_ACTIONS, COOP_HEARTBEAT_MS,
@@ -1452,13 +1453,12 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   // And a fog duel must build a FOG session, for the same reason: the flag
   // is committed on the visit row, never chosen by either client.
   const isFog = isDuel && v.fog === true;
-  if (isFog) {
-    // The one asynchronous step of the PSI module: load its fast backend
-    // before the first exchange.  If that fails the module still works on
-    // its slow fallback, which is a worse duel but a correct one.
-    try { await initPsi(); }
-    catch (e) { console.warn("PSI backend failed to load; using the fallback", e); }
-  }
+  // A fog duel's PSI work runs in a web worker, so a flight (about 0.3 s)
+  // does not freeze the page.  Started once per page and shared; if no
+  // worker can start it loads libsodium here and runs on the main thread,
+  // which is a hitchier duel but the same one.
+  let psi: PsiEngine | undefined;
+  if (isFog) psi = await startPsiEngine();
   const s = isDuel
     ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog)
     : DungeonSession.createMulti(segInfo.seed, segInfo.depth, setups, constraints);
@@ -1481,6 +1481,10 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
     me: meIdx,
     names,
     transport: new ProxyRelayTransport(DEFAULT_PROXY_URL, v.id, myName),
+    psi,
+    onFogTiming: (what, ms, rounds) => console.debug(what === "round"
+      ? `[fog] hidden round: ${ms} ms from choice to answer`
+      : `[fog] opening of ${rounds} round(s): ${ms} ms from reveal to written`),
     onChange: coopOnChange,
     onNote: (text, kind) => s.addMessage(text, kind),
   });

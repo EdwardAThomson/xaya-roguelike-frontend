@@ -21,16 +21,24 @@
  *
  * It owns no transport and no timers.  CoopRunner feeds it the peer's
  * messages in order and sends what it asks to have sent.
+ *
+ * The cryptography goes through a PsiEngine (psi/engine.ts).  With the
+ * inline engine every step completes before the call that started it
+ * returns, as it always did.  With the worker engine a step finishes
+ * later: the stretch is then `isBusy`, the runner must not hand it the
+ * next peer message until it is not, and `onProgress` says when to try
+ * again.  One step at a time, in the same order, so the messages it sends
+ * come out in exactly the order the inline engine sends them.
  */
 
 import { Tile, WIDTH, HEIGHT } from "../game/dungeon.js";
 import { DungeonSession, GameAction, duelCommitHash } from "../game/session.js";
 import {
   Cell, DuellistInput, Message1, Message2, Message3, RoundResult,
-  RoundTranscript, N_TRAVEL, SIGHT_RADIUS, finalise, kStarInTheClear,
-  message1, message2, message3, positionElements, psiSeed, sightElements,
+  RoundTranscript, N_TRAVEL, SIGHT_RADIUS, kStarInTheClear,
+  positionElements, psiSeed, sightElements,
 } from "../psi/fog.js";
-import { auditPeer } from "../psi/audit.js";
+import { MaybePromise, PsiEngine, inlinePsi, isPromise } from "../psi/engine.js";
 
 /** One opened hidden round: what was committed to, and the salt. */
 export interface OpenedRound { action: GameAction; salt: string; }
@@ -58,6 +66,8 @@ interface RoundState {
   transcript: RoundTranscript;
   /** This client's answer from the exchange, once it has one. */
   result?: RoundResult;
+  /** When this client sealed its choice (Date.now()), for timing. */
+  chosenAt?: number;
 }
 
 export interface FogStretchHooks {
@@ -67,6 +77,18 @@ export interface FogStretchHooks {
   onClosed(): void;
   /** Called when the peer is caught lying or breaking the protocol. */
   onFraud(reason: string): void;
+  /** Called when a step that finished later than its call (the worker
+      engine) has finished, so the runner can feed the next message. */
+  onProgress?(): void;
+  /**
+   * Optional diagnostics: a hidden round's time from this client's choice
+   * to its answer ("round"), and an opening's from this client's reveal to
+   * the stretch written ("opening", with the number of rounds audited).
+   */
+  onTiming?(what: "round" | "opening", ms: number, rounds: number): void;
+  /** Called when this client cannot go on for a reason of its own (its
+      engine failed on its own input): stop without blaming the peer. */
+  onHalt?(reason: string): void;
 }
 
 export class FogStretch {
@@ -84,12 +106,19 @@ export class FogStretch {
   /** Last round the opening covers, once someone has called it. */
   private closeAt = -1;
   private closed = false;
+  /** Steps started on the engine and not yet finished. */
+  private inFlight = 0;
+  /** True once the audit of the openings has started. */
+  private auditing = false;
+  /** When this client sent its opening (Date.now()). */
+  private openedAt = 0;
   /** Why this client stopped playing the stretch, if it did: the peer was
       caught (accuse), or this client cannot go on (halt). */
   fraud: string | null = null;
 
   constructor(private session: DungeonSession, private me: 0 | 1,
-              private hooks: FogStretchHooks) {
+              private hooks: FogStretchHooks,
+              private psi: PsiEngine = inlinePsi) {
     this.base = session.roundIndex;
     this.round = this.base;
     const p = session.players[me];
@@ -106,6 +135,33 @@ export class FogStretch {
   }
 
   get isClosed(): boolean { return this.closed; }
+  /** True while a step is running on the engine: hold the peer's next
+      message until onProgress. */
+  get isBusy(): boolean { return this.inFlight > 0; }
+
+  /**
+   * Carries on with `k` once the engine's answer is in: straight away for a
+   * value, after the promise for a promise.  A failure caused by what the
+   * peer sent (`peerFault`) is an accusation; any other is a halt.  A step
+   * that finishes after the stretch stopped is dropped.
+   */
+  private then<T>(v: MaybePromise<T>, peerFault: boolean, k: (t: T) => void): void {
+    if (!isPromise(v)) { k(v); return; }
+    this.inFlight++;
+    const fail = (e: unknown) => {
+      const reason = e instanceof Error ? e.message : String(e);
+      if (peerFault) this.accuse(reason);
+      else if (!this.fraud) { this.halt(reason); this.hooks.onHalt?.(reason); }
+    };
+    v.then(r => {
+      this.inFlight--;
+      if (this.closed || this.fraud) return;
+      try { k(r); } catch (e) { fail(e); }
+    }, e => {
+      this.inFlight--;
+      if (!this.closed) fail(e);
+    }).finally(() => this.hooks.onProgress?.());
+  }
   /** True once an opening has been called and no further round will play. */
   get isClosing(): boolean { return this.opened || this.peerOpening !== null; }
 
@@ -164,13 +220,15 @@ export class FogStretch {
     const concedes = action.type === "gate"
       && this.session.dungeon.getTile(this.pos.x, this.pos.y) === Tile.Gate;
     st.mine = { action, salt, walk, input, concedes };
+    st.chosenAt = Date.now();
     st.myCommit = duelCommitHash(this.visitId, this.round, this.me, action, salt);
 
     if (this.me === 0) {
-      const m1 = message1(input);
-      st.transcript.m1 = m1;
-      this.hooks.send({ type: "fog", kind: "m1", round: this.round,
-                        commit: st.myCommit, ...m1 });
+      const round = this.round;
+      this.then(this.psi.message1(input), false, m1 => {
+        st.transcript.m1 = m1;
+        this.hooks.send({ type: "fog", kind: "m1", round, commit: st.myCommit!, ...m1 });
+      });
     } else if (st.transcript.m1) {
       this.sendM2(st);
     }
@@ -178,10 +236,12 @@ export class FogStretch {
   }
 
   private sendM2(st: RoundState): void {
-    const m2 = message2(st.mine!.input, st.transcript.m1!);
-    st.transcript.m2 = m2;
-    this.hooks.send({ type: "fog", kind: "m2", round: this.round,
-                      commit: st.myCommit!, ...m2 });
+    const round = this.round;
+    // It checks the peer's message 1 as it goes, so a failure is the peer's.
+    this.then(this.psi.message2(st.mine!.input, st.transcript.m1!), true, m2 => {
+      st.transcript.m2 = m2;
+      this.hooks.send({ type: "fog", kind: "m2", round, commit: st.myCommit!, ...m2 });
+    });
   }
 
   /** Stops trusting the peer.  Nothing more is sent or signed. */
@@ -230,18 +290,24 @@ export class FogStretch {
         st.transcript.m2 = { tags: w.tags, blinded: w.blinded,
                              transformed: w.transformed } as Message2;
         st.peerCommit = w.commit;
-        const m3 = message3(st.mine.input, st.transcript.m2);
-        st.transcript.m3 = m3;
-        this.hooks.send({ type: "fog", kind: "m3", round: this.round, ...m3 });
-        st.result = finalise(st.mine.input, st.transcript);
-        this.afterResult(st);
+        const mine = st.mine, round = this.round;
+        this.then(this.psi.message3(mine.input, st.transcript.m2), true, m3 => {
+          st.transcript.m3 = m3;
+          this.hooks.send({ type: "fog", kind: "m3", round, ...m3 });
+          this.then(this.psi.finalise(mine.input, st.transcript), true, result => {
+            st.result = result;
+            this.afterResult(st);
+          });
+        });
       } else {
         if (this.me !== 1 || !st.mine || !st.transcript.m2 || st.transcript.m3) {
           this.accuse("an unexpected third message"); return true;
         }
         st.transcript.m3 = { transformed: w.transformed } as Message3;
-        st.result = finalise(st.mine.input, st.transcript);
-        this.afterResult(st);
+        this.then(this.psi.finalise(st.mine.input, st.transcript), true, result => {
+          st.result = result;
+          this.afterResult(st);
+        });
       }
     } catch (e) {
       // A body of the wrong shape or size cannot come from an honest peer
@@ -253,6 +319,8 @@ export class FogStretch {
 
   /** The round's exchange is complete on this side. */
   private afterResult(st: RoundState): void {
+    if (st.chosenAt !== undefined)
+      this.hooks.onTiming?.("round", Date.now() - st.chosenAt, 1);
     if (st.result!.kStar !== null || st.mine!.concedes) {
       this.open(this.round);
       return;
@@ -268,6 +336,7 @@ export class FogStretch {
     if (this.opened || this.fraud) return;
     this.opened = true;
     this.closeAt = upTo;
+    this.openedAt = Date.now();
     const rounds: OpenedRound[] = [];
     for (let r = this.base; r <= upTo; r++) {
       const m = this.state(r).mine!;
@@ -309,31 +378,40 @@ export class FogStretch {
    */
   private tryClose(): void {
     if (this.closed || this.fraud || !this.opened || !this.peerOpening) return;
-    const theirs = this.peerOpening;
-    const peer = this.peer;
-    const start = this.session.players[peer];
-    let peerPos: Cell = { x: start.x, y: start.y };
+    if (this.auditing) return;
+    this.auditing = true;
+    const start = this.session.players[this.peer];
+    this.auditRound(this.base, { x: start.x, y: start.y });
+  }
 
-    for (let r = this.base; r <= this.closeAt; r++) {
-      const st = this.state(r);
-      const o = theirs[r - this.base];
-      if (!o || typeof o.salt !== "string" || !/^[0-9a-f]{32}$/.test(o.salt)
-            || !o.action || typeof o.action.type !== "string") {
-        this.accuse(`a malformed opening for round ${r}`); return;
-      }
-      // The commitment is the one that travelled with the peer's first
-      // flight of the round, before it had learned anything.
-      if (duelCommitHash(this.visitId, r, peer, o.action, o.salt) !== st.peerCommit) {
-        this.accuse(`round ${r}: the opening does not match the commitment`);
-        return;
-      }
-      // Recompute what the peer's sets must have been from where its
-      // replayed walk puts it, and every byte it must have sent.
-      const { walk, input } = this.inputFor(peer, r, peerPos, o.action, o.salt);
-      const audit = auditPeer({
-        visitId: this.visitId, round: r, participant: peer, saltHex: o.salt,
-        sight: input.sight, positions: input.positions,
-      }, st.transcript);
+  /**
+   * Audits hidden round `r` of the peer's opening, which starts with the
+   * peer at `peerPos`, then the rounds after it, one engine step each.
+   */
+  private auditRound(r: number, peerPos: Cell): void {
+    if (this.closed || this.fraud) return;
+    if (r > this.closeAt) { this.writeStretch(); return; }
+    const theirs = this.peerOpening!;
+    const peer = this.peer;
+    const st = this.state(r);
+    const o = theirs[r - this.base];
+    if (!o || typeof o.salt !== "string" || !/^[0-9a-f]{32}$/.test(o.salt)
+          || !o.action || typeof o.action.type !== "string") {
+      this.accuse(`a malformed opening for round ${r}`); return;
+    }
+    // The commitment is the one that travelled with the peer's first
+    // flight of the round, before it had learned anything.
+    if (duelCommitHash(this.visitId, r, peer, o.action, o.salt) !== st.peerCommit) {
+      this.accuse(`round ${r}: the opening does not match the commitment`);
+      return;
+    }
+    // Recompute what the peer's sets must have been from where its
+    // replayed walk puts it, and every byte it must have sent.
+    const { walk, input } = this.inputFor(peer, r, peerPos, o.action, o.salt);
+    this.then(this.psi.audit({
+      visitId: this.visitId, round: r, participant: peer, saltHex: o.salt,
+      sight: input.sight, positions: input.positions,
+    }, st.transcript), true, audit => {
       if (!audit.ok) {
         this.accuse(`round ${r}: message ${audit.message} ${audit.body} differs `
                     + `at byte ${audit.byteOffset} (${audit.note})`);
@@ -349,9 +427,13 @@ export class FogStretch {
       if (r < this.closeAt && clear !== null) {
         this.accuse(`round ${r}: contact that was played through`); return;
       }
-      peerPos = walk[walk.length - 1];
-    }
+      this.auditRound(r + 1, walk[walk.length - 1]);
+    });
+  }
 
+  /** Every round of the stretch passed its audit: write them all. */
+  private writeStretch(): void {
+    const theirs = this.peerOpening!;
     // Honest.  Write the rounds into the log in exactly the 4a form (spec
     // section 5): both commits, both reveals, then both actions.  The
     // engine replays them as hidden rounds and lands where both walked.
@@ -378,6 +460,7 @@ export class FogStretch {
       }
     }
     this.closed = true;
+    this.hooks.onTiming?.("opening", Date.now() - this.openedAt, this.closeAt - this.base + 1);
     this.hooks.onClosed();
   }
 }

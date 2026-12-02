@@ -52,7 +52,16 @@ only package imports are in `src/psi/` (fog duels): `@noble/curves`,
 `@noble/hashes` and `libsodium-wrappers-sumo`, pinned exactly, copied into
 `dist/vendor/` by `npm run build` and resolved by the import map in
 `index.html`. A page served after plain `tsc` on a fresh checkout will not
-load, because that map would point at nothing. Because of this, **all
+load, because that map would point at nothing. A fog duel's PSI work runs
+in a module web worker (`src/psi/worker.ts`, started by
+`startPsiEngine()` in `worker_client.ts`), and a worker sees no import map,
+so `tools/vendor.mjs` also rewrites the bare package specifiers in
+`dist/psi/` and `dist/vendor/` into relative paths. If the worker cannot
+start (or after plain `tsc`, which puts the bare specifiers back) the app
+runs PSI inline on the main thread instead: same bytes, with a ~0.3 s hitch
+per flight. `npm test` runs the fog runtime inline and again with every
+PSI step answered late, as the worker answers; `npm run psi:worker` checks the
+worker itself in headless Chromium without a devnet. Because of this, **all
 imports must use `.js` extensions** (e.g. `import { MT19937 } from "./rng.js"`)
 even though the sources are `.ts`.
 

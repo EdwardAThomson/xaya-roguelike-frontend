@@ -19,7 +19,8 @@
     "duel:fog": "ROG_FOG=1 node tests/e2e/duel.mjs",
     "duel:evil": "node tests/e2e/duel_adversarial.mjs",
     "duel:bot": "node tests/e2e/duel_bot.mjs",
-    "duel:bots": "node tests/e2e/duel_bots.mjs"
+    "duel:bots": "node tests/e2e/duel_bots.mjs",
+    "psi:worker": "node tests/e2e/psi_worker.mjs"
   },
   "repository": {
     "type": "git",
