@@ -367,6 +367,10 @@ export class DungeonSession {
       they can be walked in lockstep (fog spec section 3b). */
   private hiddenMoves: GameAction[] = [{ type: "wait" }];
   private hiddenPending: boolean[] = [false];
+  /** Where each participant stood when the current duel round opened
+      (ENGINE_BATCH item 17).  A bump is judged against these. */
+  private roundOpenX: number[] = [];
+  private roundOpenY: number[] = [];
 
   /**
    * The decided duel winner's canonical index, or -1 while undecided.
@@ -1256,12 +1260,13 @@ export class DungeonSession {
             this.addMessage(`${this.who(actor)} miss${this.players.length > 1 ? "es" : ""} ${target.name}!`, "combat");
           }
           valid = true;
-        } else if (this.mode === "duel" && this.playerAt(nx, ny) !== -1
-                   && this.playerAt(nx, ny) !== actor) {
-          // Moving into a hostile participant is an attack (pvp spec §4).
-          // In co-op the same tile is simply blocked, which is what every
-          // existing replay verified against.
-          const victim = this.playerAt(nx, ny);
+        } else if (this.mode === "duel"
+                   && this.opponentAtRoundOpen(nx, ny, actor) !== -1) {
+          // Moving into a hostile participant is an attack (pvp spec §4),
+          // judged against where they stood when the round opened
+          // (ENGINE_BATCH item 17), so a bump at a tile the opponent is
+          // stepping off this same round still lands.
+          const victim = this.opponentAtRoundOpen(nx, ny, actor);
           const d = this.players[victim];
           const result = playerAttackPlayer(p.stats, d.stats, this.rng);
           if (result.hit) {
@@ -1281,7 +1286,20 @@ export class DungeonSession {
             this.addMessage(`${this.who(actor)} misses ${this.who(victim)}!`, "combat");
           }
           valid = true;
+        } else if (this.mode === "coop" && this.playerAt(nx, ny) !== -1
+                   && this.playerAt(nx, ny) !== actor) {
+          // Bumping an ally swaps places (ENGINE_BATCH item 16).  playerAt
+          // sees only the active, so the dead, absent, exited and pending
+          // can never be swapped with.
+          const ally = this.players[this.playerAt(nx, ny)];
+          ally.x = p.x;
+          ally.y = p.y;
+          p.x = nx;
+          p.y = ny;
+          valid = true;
         } else if (this.isWalkable(nx, ny, actor)) {
+          // In a duel a tile the opponent only entered this round is not a
+          // bump: it is occupied, and the move is played as a wait.
           p.x = nx;
           p.y = ny;
           valid = true;
@@ -1308,7 +1326,11 @@ export class DungeonSession {
         for (let step = 0; step < TRAVEL_MAX_STEPS; step++) {
           const nx = p.x + dx;
           const ny = p.y + dy;
-          if (!this.isWalkable(nx, ny, actor)) {
+          // In a duel the opponent's round-open tile is theirs for the
+          // whole round, exactly as for a bump.
+          if (!this.isWalkable(nx, ny, actor)
+              || (this.mode === "duel"
+                  && this.opponentAtRoundOpen(nx, ny, actor) !== -1)) {
             if (step === 0) return false;
             break;
           }
@@ -1740,14 +1762,27 @@ export class DungeonSession {
     return walk;
   }
 
-  /** Decides the mode of the round that is about to start.  Mirrors
-      DungeonGame::BeginRound. */
+  /** Decides the mode of the round that is about to start, and records
+      where everyone stands as it opens.  Mirrors DungeonGame::BeginRound. */
   private beginRound(): void {
     this.roundHidden = this.fog && this.players.length === 2
                        && this.isActive(0) && this.isActive(1)
                        && !this.sees(this.players[0].x, this.players[0].y,
                                      this.players[1].x, this.players[1].y);
     this.hiddenPending.fill(false);
+    this.roundOpenX = this.players.map(p => p.x);
+    this.roundOpenY = this.players.map(p => p.y);
+  }
+
+  /** The active participant other than `self` who stood on (x,y) when the
+      round opened, or -1.  Duels only.  Mirrors
+      DungeonGame::OpponentAtRoundOpen. */
+  private opponentAtRoundOpen(x: number, y: number, self: number): number {
+    for (let j = 0; j < this.players.length; j++)
+      if (j !== self && this.isActive(j) && j < this.roundOpenX.length
+          && this.roundOpenX[j] === x && this.roundOpenY[j] === y)
+        return j;
+    return -1;
   }
 
   /**

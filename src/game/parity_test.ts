@@ -317,6 +317,30 @@ const JOIN_FIXTURE_LOG =
   "1 move -1 0;0 move -1 -1;1 move -1 -1;0 move -1 0;1 gate;0 move -1 -1;" +
   "0 gate;";
 
+/* Walking past each other (ENGINE_BATCH item 16): bumping an ally swaps the
+   two.  Mirrors CoopParityTests.SwapVector. */
+export function runSwapVector(): boolean {
+  const setups = coopFixtureSetups();
+  setups[0].entryDir = "south";
+  setups[1].entryDir = "south";
+  const log = parseCanonicalLog(
+    "0 move -1 -1;1 move -1 -1;0 wait;1 move 1 1;".replace(/;/g, "\n"));
+  const s = DungeonSession.replayMulti("parity-equip", 3, setups, log);
+  if (s.mergedLog.length !== log.length) {
+    console.log(`[coop-swap] ✗ FAIL — replay stopped at ${s.mergedLog.length}`);
+    return false;
+  }
+  const line = `PARITY-COOP-SWAP p0[${s.players[0].x},${s.players[0].y}]` +
+               ` p1[${s.players[1].x},${s.players[1].y}]` +
+               ` hash=${settleLogHash(COOP_FIXTURE_VISIT_ID, log)}`;
+  console.log(line);
+  const ok = line ===
+    "PARITY-COOP-SWAP p0[13,37] p1[14,38]" +
+    " hash=5590f7f7df70c542ca6e80451827516e70309780489848b5c5b6e6e7df3e2dd5";
+  console.log(`[coop-swap] ${ok ? "✓ OK" : "✗ FAIL — C++/TS swap diverged"}`);
+  return ok;
+}
+
 export function runJoinInProgressVector(): boolean {
   const setups = coopFixtureSetups();
   setups[0].entryDir = "south";
@@ -819,6 +843,44 @@ export function runDuelParityVector(): boolean {
     " hash=7f48c5429e10b8a85bd241fcfec80fbb456026ab0fa94eb4f5bde495b099208c";
   if (line !== expected) ok = false;
   console.log(`[duel-parity] ${ok ? "✓ OK" : "✗ FAIL — C++/TS duel engine diverged"}`);
+  return ok;
+}
+
+/* The bump is judged at round open (ENGINE_BATCH item 17).  Mirrors
+   DuelParityTests.RoundOpenBumpVector. */
+const DUEL_BUMP_ROUNDS: string[] = [
+  "move 0 1,0000000000000000000000000000b001|move 0 1,1000000000000000000000000000b001",
+  "move 0 -1,0000000000000000000000000000b002|move 0 1,1000000000000000000000000000b002",
+];
+
+export function runDuelBumpVector(): boolean {
+  const rounds = DUEL_FIXTURE_ROUNDS.slice(0, DUEL_APPROACH_ROUNDS)
+    .concat(DUEL_BUMP_ROUNDS).map(parseDuelRound);
+  const s = DungeonSession.createDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID);
+  const log: LoggedAction[] = [];
+  let stops = "";
+  for (const round of rounds) {
+    log.push(...driveDuel(s, DUEL_FIXTURE_VISIT_ID, [round]));
+    stops += ` ${s.players[0].x},${s.players[0].y}/${s.players[1].x},${s.players[1].y}`;
+  }
+  const replay = DungeonSession.replayDuel(
+    DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
+    DUEL_FIXTURE_VISIT_ID, log);
+  let ok = replay.mergedLog.length === log.length
+        && duelParityLine("", replay, log) === duelParityLine("", s, log);
+  const line = duelParityLine("PARITY-DUEL-BUMP" + stops, s, log);
+  console.log(line);
+  const expected =
+    "PARITY-DUEL-BUMP 56,38/52,34 56,38/53,34 56,38/54,34 56,38/55,34" +
+    " 56,38/56,35 56,37/56,36 56,38/56,36 56,37/56,36" +
+    " p0[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0 hp=89 dmg=0 pvp=0 death=0 exit=]" +
+    " p1[dead=0 exited=0 absent=0 xp=0 gold=0 kills=0 hp=95 dmg=0 pvp=11 death=0 exit=]" +
+    " winner=-1 rounds=8 entries=48" +
+    " hash=7738b2af7bf3de00f1f0d5f7a4d094989e3c8316445ed9e3d0a2526e7f0ee651";
+  if (line !== expected) ok = false;
+  console.log(`[duel-bump] ${ok ? "✓ OK" : "✗ FAIL — round-open bump diverged"}`);
   return ok;
 }
 
@@ -1389,14 +1451,26 @@ export function runFogDuelVector(): boolean {
 
   // The same entries mean different things with and without the flag
   // (AFogLogDoesNotReplayAsAnOpenDuel).
-  const asOpen = DungeonSession.replayDuel(
+  // This fixture ends in the same place either way (the bump is judged at
+  // round open, so the closing fight resolves identically), so compare the
+  // board along the way: the fog spawn and the hidden rounds put the
+  // duellists somewhere else.
+  const fogged = fogFixtureDuel();
+  const asOpen = DungeonSession.createDuel(
     DUEL_FIXTURE_SEED, DUEL_FIXTURE_DEPTH, duelFixtureSetups(),
-    DUEL_FIXTURE_VISIT_ID, log);
-  if (!(asOpen.duelWinner !== s.duelWinner
-        || asOpen.players[0].hp !== s.players[0].hp
-        || asOpen.players[1].hp !== s.players[1].hp
-        || asOpen.mergedLog.length !== log.length))
-    fail("fog log replays identically as an open duel");
+    DUEL_FIXTURE_VISIT_ID);
+  let differed = false;
+  for (const la of log) {
+    const a = fogged.processActionBy(la.actor, la.action);
+    const b = asOpen.processActionBy(la.actor, la.action);
+    if (a !== b) { differed = true; break; }
+    for (let i = 0; i < 2; i++)
+      if (fogged.players[i].x !== asOpen.players[i].x
+          || fogged.players[i].y !== asOpen.players[i].y
+          || fogged.players[i].hp !== asOpen.players[i].hp)
+        differed = true;
+  }
+  if (!differed) fail("fog log replays identically as an open duel");
 
   console.log(`[fog-duel] ${ok ? "✓ OK" : "✗ FAIL: C++/TS fog duel diverged"}`);
   return ok;
@@ -1489,6 +1563,7 @@ const results = [
   runSplitPoolVectors(),
   runCoopParityVector(),
   runAbsentParityVector(),
+  runSwapVector(),
   runJoinInProgressVector(),
   runCompactEncodingVector(),
   runSpawnParityVectors(),
@@ -1499,6 +1574,7 @@ const results = [
   runTravelVectors(),
   runDuelConcessionVector(),
   runDuelStallVector(),
+  runDuelBumpVector(),
   runDuelCommitHashVector(),
   runDuelEntryEncodingVectors(),
   runFogSeesVector(),
