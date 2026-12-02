@@ -34,6 +34,8 @@ export interface PeerOpening {
   /** The peer's real sight set and positions, as the replay computes them. */
   sight: string[];
   positions: string[];
+  /** The duel's per-sub-step sight cap (DuellistInput.sightCap). */
+  sightCap?: number;
 }
 
 export type AuditResult =
@@ -58,7 +60,7 @@ export function auditPeer(opening: PeerOpening, transcript: RoundTranscript): Au
   if (!seed) throw new Error("auditPeer: opening needs saltHex or seed");
   const peer: DuellistInput = {
     visitId: opening.visitId, round: opening.round, participant: opening.participant,
-    seed, sight: opening.sight, positions: opening.positions,
+    seed, sight: opening.sight, positions: opening.positions, sightCap: opening.sightCap,
   };
   const p = opening.participant;
   // The peer is Bob in dir 1 - p and Alice in dir p.

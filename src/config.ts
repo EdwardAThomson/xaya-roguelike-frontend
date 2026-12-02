@@ -134,11 +134,13 @@ export const DUEL_FOE_GRACE_MS = 600;
  * round therefore opens an exchange later than participant 0's, often with
  * participant 0's flight already in, so the ordinary 600 ms grace would be
  * all participant 1 ever got.  Each deadline here is the ordinary one plus a
- * hidden round's end-to-end time with headroom.  Measured with the PSI
- * worker in headless Chromium over an in-memory relay (npm run psi:worker):
- * 0.6 s on average and 0.9 s at most from a choice to its answer, nearly all
- * of it the two 0.3 s flights.  On a local devnet relay (npm run duel:fog):
- * 0.62 to 0.85 s, with no auto-waits.  A remote relay adds its round trips.
+ * hidden round's end-to-end time with generous headroom.  Measured from a
+ * choice to its answer: 0.62 to 0.85 s on a local devnet relay with the
+ * first worker build (npm run duel:fog); then, with sight sets padded to
+ * the map's own bound and participant 1 preparing its flight as it
+ * chooses, about 0.1 s in headless Chromium over an in-memory relay (npm
+ * run psi:worker).  A remote relay adds its round trips, and a phone is
+ * slower, so these are deliberately not tightened to the desktop numbers.
  */
 export const FOG_TICK_MS = 4500;
 export const FOG_FOE_GRACE_MS = 2000;
@@ -146,12 +148,13 @@ export const FOG_FOE_GRACE_MS = 2000;
 /**
  * Extra time in the first open round after a hidden stretch closes.  The
  * opening is where the opponent suddenly appears, and it ends on each
- * client only when its audit has replayed every hidden round (about 0.3 s a
- * round on the worker, so about 3 s for a ten-round stretch; the page keeps
- * running meanwhile.  On the devnet a four-round opening took 1.1 to 1.2 s).  The two clients
- * finish at different moments, and the faster one's commitment can be
- * waiting before the slower one has drawn the opponent at all.  This
- * allowance is added to both ordinary deadlines for that round, counted
- * from when the stretch closed on this client.
+ * client only when its audit has replayed every hidden round.  The audit
+ * runs on a pool of workers, so the page keeps running meanwhile: a
+ * five-round opening took 0.2 to 0.35 s in headless Chromium (it was about
+ * 1.2 s for four rounds on one worker padding to the open-field 197).  The
+ * two clients still finish at different moments, and the faster one's
+ * commitment can be waiting before the slower one has drawn the opponent at
+ * all.  This allowance is added to both ordinary deadlines for that round,
+ * counted from when the stretch closed on this client.
  */
 export const FOG_OPENING_MS = 2500;

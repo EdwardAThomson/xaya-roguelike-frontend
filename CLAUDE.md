@@ -58,8 +58,13 @@ in a module web worker (`src/psi/worker.ts`, started by
 so `tools/vendor.mjs` also rewrites the bare package specifiers in
 `dist/psi/` and `dist/vendor/` into relative paths. If the worker cannot
 start (or after plain `tsc`, which puts the bare specifiers back) the app
-runs PSI inline on the main thread instead: same bytes, with a ~0.3 s hitch
-per flight. `npm test` runs the fog runtime inline and again with every
+runs PSI inline on the main thread instead: same bytes, with a hitch per
+flight. Sight sets are padded per sub-step to `mapSightCap` (net/fog.ts), the
+most tiles any tile of the duel's map sees (about 70 to 86, against the
+open-field 197): a function of the public map only, never of where anyone
+stands, so it leaks nothing, and both clients must compute it alike (the
+first two flights carry it as `pad`; a mismatch stops the duel as a version
+mismatch). `npm test` runs the fog runtime inline and again with every
 PSI step answered late, as the worker answers; `npm run psi:worker` checks the
 worker itself in headless Chromium without a devnet. Because of this, **all
 imports must use `.js` extensions** (e.g. `import { MT19937 } from "./rng.js"`)

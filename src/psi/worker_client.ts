@@ -2,10 +2,12 @@
  * The page's side of the PSI worker (worker.ts): a PsiEngine whose every
  * call is a promise answered by the worker.
  *
- * startPsiEngine() is what the app calls before a fog duel.  It starts the
- * worker and waits for it to report ready; if there is no Worker, or the
- * worker fails to load or to answer in time, it loads libsodium on the main
- * thread instead and returns inlinePsi.  A fog duel is then exactly as it
+ * startPsiEngine() is what the app calls before a fog duel.  It starts a
+ * small pool of workers (PsiPool) and waits for them to report ready; if
+ * there is no Worker, or none loads or answers in time, it loads libsodium
+ * on the main thread instead and returns inlinePsi.  A round's flights run
+ * one after another, so the pool only helps where independent calls are in
+ * flight together: the audit at an opening, one call per hidden round.  A fog duel is then exactly as it
  * was before the worker existed: correct, with a hitch per flight.
  *
  * If a worker that started fine dies later, every request it still owed
@@ -16,7 +18,7 @@ import { initPsi } from "./backend.js";
 import { PsiEngine, PsiOp, inlinePsi, runPsiOp } from "./engine.js";
 import { AuditResult, PeerOpening } from "./audit.js";
 import {
-  DuellistInput, Message1, Message2, Message3, RoundResult, RoundTranscript,
+  DuellistInput, Message1, Message2, Message3, Prepared, RoundResult, RoundTranscript,
 } from "./fog.js";
 
 interface Pending {
@@ -138,6 +140,10 @@ export class PsiWorker implements PsiEngine {
   message3(p0: DuellistInput, m2: Message2): Promise<Message3> {
     return this.call("message3", [p0, m2]);
   }
+  prepare(me: DuellistInput): Promise<Prepared> { return this.call("prepare", [me]); }
+  reply(p1: DuellistInput, prepared: Prepared, m1: Message1): Promise<Message2> {
+    return this.call("reply", [p1, prepared, m1]);
+  }
   finalise(me: DuellistInput, t: RoundTranscript): Promise<RoundResult> {
     return this.call("finalise", [me, t]);
   }
@@ -145,8 +151,49 @@ export class PsiWorker implements PsiEngine {
     return this.call("audit", [opening, t]);
   }
 
+  /** Calls sent and not yet answered. */
+  get load(): number { return this.pending.size; }
+
   /** Stops the worker.  Calls after this run inline. */
   terminate(): void { this.die("terminated"); }
+}
+
+/**
+ * Several PsiWorkers behind one engine: each call goes to the worker with
+ * the fewest calls outstanding.  The operations are pure, so which worker
+ * answers never changes the bytes.
+ */
+export class PsiPool implements PsiEngine {
+  readonly kind = "worker" as const;
+  constructor(readonly workers: PsiWorker[]) {
+    if (workers.length === 0) throw new Error("PsiPool: no workers");
+  }
+  get backendName(): string { return this.workers[0].backendName; }
+  set onTiming(f: PsiWorker["onTiming"]) { for (const w of this.workers) w.onTiming = f; }
+
+  private pick(): PsiWorker {
+    let best = this.workers[0];
+    for (const w of this.workers) if (w.load < best.load) best = w;
+    return best;
+  }
+
+  message1(p0: DuellistInput) { return this.pick().message1(p0); }
+  message2(p1: DuellistInput, m1: Message1) { return this.pick().message2(p1, m1); }
+  message3(p0: DuellistInput, m2: Message2) { return this.pick().message3(p0, m2); }
+  prepare(me: DuellistInput) { return this.pick().prepare(me); }
+  reply(p1: DuellistInput, prepared: Prepared, m1: Message1) {
+    return this.pick().reply(p1, prepared, m1);
+  }
+  finalise(me: DuellistInput, t: RoundTranscript) { return this.pick().finalise(me, t); }
+  audit(opening: PeerOpening, t: RoundTranscript) { return this.pick().audit(opening, t); }
+
+  terminate(): void { for (const w of this.workers) w.terminate(); }
+}
+
+/** How many workers to start: one per spare core, at most four. */
+function poolSize(): number {
+  const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 2 : 2;
+  return Math.max(1, Math.min(4, cores - 1));
 }
 
 let shared: Promise<PsiEngine> | null = null;
@@ -158,13 +205,16 @@ let shared: Promise<PsiEngine> | null = null;
 export function startPsiEngine(): Promise<PsiEngine> {
   shared ??= (async (): Promise<PsiEngine> => {
     if (typeof Worker !== "undefined") {
-      try {
-        const w = await PsiWorker.start(new URL("./worker.js", import.meta.url));
-        console.info(`[psi] worker ready (${w.backendName})`);
-        return w;
-      } catch (e) {
-        console.warn("[psi] no worker; running PSI on the main thread", e);
+      const url = new URL("./worker.js", import.meta.url);
+      const started = await Promise.allSettled(
+        Array.from({ length: poolSize() }, () => PsiWorker.start(url)));
+      const workers = started.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+      if (workers.length > 0) {
+        console.info(`[psi] ${workers.length} worker(s) ready (${workers[0].backendName})`);
+        return new PsiPool(workers);
       }
+      const why = started.find(r => r.status === "rejected") as PromiseRejectedResult | undefined;
+      console.warn("[psi] no worker; running PSI on the main thread", why?.reason);
     }
     try { await initPsi(); }
     catch (e) { console.warn("[psi] libsodium failed to load; using the fallback", e); }

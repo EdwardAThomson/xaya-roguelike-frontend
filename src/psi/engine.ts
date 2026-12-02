@@ -24,8 +24,8 @@
  */
 import { AuditResult, PeerOpening, auditPeer } from "./audit.js";
 import {
-  DuellistInput, Message1, Message2, Message3, RoundResult, RoundTranscript,
-  finalise, message1, message2, message3,
+  DuellistInput, Message1, Message2, Message3, Prepared, RoundResult, RoundTranscript,
+  finalise, message1, message2, message3, prepare, reply,
 } from "./fog.js";
 
 export type MaybePromise<T> = T | Promise<T>;
@@ -36,6 +36,10 @@ export interface PsiEngine {
   message1(p0: DuellistInput): MaybePromise<Message1>;
   message2(p1: DuellistInput, m1: Message1): MaybePromise<Message2>;
   message3(p0: DuellistInput, m2: Message2): MaybePromise<Message3>;
+  /** A duellist's own tags and blinded positions (fog.ts prepare). */
+  prepare(me: DuellistInput): MaybePromise<Prepared>;
+  /** Participant 1's message 2 from its prepared bodies (fog.ts reply). */
+  reply(p1: DuellistInput, prepared: Prepared, m1: Message1): MaybePromise<Message2>;
   finalise(me: DuellistInput, t: RoundTranscript): MaybePromise<RoundResult>;
   audit(opening: PeerOpening, t: RoundTranscript): MaybePromise<AuditResult>;
 }
@@ -46,12 +50,15 @@ export const inlinePsi: PsiEngine = {
   message1: p0 => message1(p0),
   message2: (p1, m1) => message2(p1, m1),
   message3: (p0, m2) => message3(p0, m2),
+  prepare: me => prepare(me),
+  reply: (p1, prepared, m1) => reply(p1, prepared, m1),
   finalise: (me, t) => finalise(me, t),
   audit: (opening, t) => auditPeer(opening, t),
 };
 
 /** The operations a worker serves, by name, for the wire protocol. */
-export type PsiOp = "message1" | "message2" | "message3" | "finalise" | "audit";
+export type PsiOp = "message1" | "message2" | "message3" | "prepare" | "reply"
+  | "finalise" | "audit";
 
 /** Runs one named operation inline.  Shared by the worker and by the
     client's fallback, so both dispatch identically. */
@@ -60,6 +67,9 @@ export function runPsiOp(op: PsiOp, args: unknown[]): unknown {
     case "message1": return message1(args[0] as DuellistInput);
     case "message2": return message2(args[0] as DuellistInput, args[1] as Message1);
     case "message3": return message3(args[0] as DuellistInput, args[1] as Message2);
+    case "prepare": return prepare(args[0] as DuellistInput);
+    case "reply":
+      return reply(args[0] as DuellistInput, args[1] as Prepared, args[2] as Message1);
     case "finalise": return finalise(args[0] as DuellistInput, args[1] as RoundTranscript);
     case "audit": return auditPeer(args[0] as PeerOpening, args[1] as RoundTranscript);
   }

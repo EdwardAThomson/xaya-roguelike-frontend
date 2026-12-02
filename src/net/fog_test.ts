@@ -19,10 +19,11 @@ import { DungeonSession, GameAction, PlayerSetup } from "../game/session.js";
 import { Tile, WIDTH, HEIGHT } from "../game/dungeon.js";
 import { settleLogHash } from "../game/settle.js";
 import { CoopMessage, CoopRunner, CoopTransport } from "./coop.js";
-import { FogStretch, FogWire } from "./fog.js";
+import { FogStretch, FogWire, mapSightCap } from "./fog.js";
+import { SIGHT_CELLS, SIGHT_RADIUS } from "../psi/fog.js";
 import { initPsi } from "../psi/backend.js";
 import { PsiEngine, inlinePsi } from "../psi/engine.js";
-import { finalise, message1, message2, message3 } from "../psi/fog.js";
+import { finalise, message1, message2, message3, prepare, reply } from "../psi/fog.js";
 import { auditPeer } from "../psi/audit.js";
 
 function sleep(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
@@ -44,6 +45,8 @@ const delayedPsi: PsiEngine = {
   message1: p0 => later(() => message1(p0)),
   message2: (p1, m1) => later(() => message2(p1, m1)),
   message3: (p0, m2) => later(() => message3(p0, m2)),
+  prepare: me => later(() => prepare(me)),
+  reply: (p1, prepared, m1) => later(() => reply(p1, prepared, m1)),
   finalise: (me, t) => later(() => finalise(me, t)),
   audit: (o, t) => later(() => auditPeer(o, t)),
 };
@@ -252,6 +255,7 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
   const sessions = [fogSession(), fogSession()];
   const queues: FogWire[][] = [[], []];     // queues[i]: messages FOR i
   const frauds: (string | null)[] = [null, null];
+  const halts: (string | null)[] = [null, null];
   const closed = [false, false];
   const st = [0, 1].map(i => new FogStretch(sessions[i], i as 0 | 1, {
     send: w => {
@@ -260,6 +264,7 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
     },
     onClosed: () => { closed[i] = true; },
     onFraud: r => { frauds[i] = r; },
+    onHalt: r => { halts[i] = r; },
   }));
   prepare?.(st, sessions);
 
@@ -268,7 +273,64 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
   for (let guard = 0; guard < 50 && (queues[0].length || queues[1].length); guard++)
     for (let i = 0; i < 2; i++)
       while (queues[i].length) st[i].onPeer(queues[i].shift()!);
-  return { sessions, frauds, closed };
+  return { sessions, frauds, closed, halts, stretches: st };
+}
+
+/**
+ * The padding cap is the map's, not the duellists': the same for any two
+ * sessions of the map wherever the players stand, at least what any tile
+ * sees, below the open-field 197, and the exact size of every tag body
+ * whatever the real sight was, so a flight's size and work never vary.
+ */
+function padIsPublicAndConstant(): void {
+  const a = fogSession(), b = fogSession();
+  b.players[0].x = a.players[1].x; b.players[0].y = a.players[1].y;   // moved
+  const cap = mapSightCap(a);
+  if (mapSightCap(b) !== cap || mapSightCap(fogSession()) !== cap)
+    throw new Error("[fog-pad] the cap depends on more than the map");
+  if (cap >= SIGHT_CELLS || cap < 1) throw new Error(`[fog-pad] cap ${cap}`);
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      if (a.dungeon.getTile(x, y) === Tile.Wall) continue;
+      let n = 0;
+      for (let qy = 0; qy < HEIGHT; qy++)
+        for (let qx = 0; qx < WIDTH; qx++)
+          if (a.dungeon.getTile(qx, qy) !== Tile.Wall
+                && Math.abs(qx - x) <= SIGHT_RADIUS && Math.abs(qy - y) <= SIGHT_RADIUS
+                && a.sees(x, y, qx, qy)) n++;
+      if (n > cap) throw new Error(`[fog-pad] ${x},${y} sees ${n} > cap ${cap}`);
+    }
+  // Every tag body in a real exchange holds exactly 8 * cap tags.
+  const counts: number[] = [];
+  const pads: number[] = [];
+  const r = directPair((_f, w) => {
+    if (w.kind === "m1" || w.kind === "m2") {
+      counts.push(Number(w.tags.split("\n")[0].split(" ")[1]));
+      pads.push(w.pad);
+    }
+    return w;
+  });
+  if (r.frauds[0] || r.frauds[1] || !r.closed[0] || !r.closed[1])
+    throw new Error(`[fog-pad] honest pair failed: ${r.frauds.join(" / ")}`);
+  if (counts.length !== 2 || counts.some(c => c !== 8 * cap) || pads.some(p => p !== cap))
+    throw new Error(`[fog-pad] tag counts [${counts}] pads [${pads}], expected ${8 * cap}/${cap}`);
+  console.log(`[fog-pad] cap ${cap} from the map alone (open field ${SIGHT_CELLS}); `
+              + `both flights carry exactly ${8 * cap} tags`);
+
+  // A peer that pads differently, or an older client that sends no pad,
+  // stops the duel as a version mismatch, not as an accusation.
+  for (const [what, pad] of [["a different pad", cap + 1], ["no pad (older client)", undefined]] as
+       [string, number | undefined][]) {
+    const m = directPair((from, w) => {
+      if (from === 0 && w.kind === "m1") (w as { pad?: number }).pad = pad;
+      return w;
+    });
+    if (!m.halts[1] || !m.halts[1].includes("same version") || m.frauds[1])
+      throw new Error(`[fog-pad] ${what}: halt "${m.halts[1]}", fraud "${m.frauds[1]}"`);
+    if (m.closed[1] || m.sessions[1].mergedLog.length !== 0)
+      throw new Error(`[fog-pad] ${what}: wrote rounds anyway`);
+    console.log(`[fog-pad] ${what}: stopped, not accused (${m.halts[1]})`);
+  }
 }
 
 function flipChar(body: string, at: number): string {
@@ -803,6 +865,8 @@ async function main(): Promise<void> {
   // The one async step: load libsodium.  Without it everything below still
   // passes, on the slow fallback backend.
   await initPsi();
+  padIsPublicAndConstant();
+  console.log("[fog-pad] ✓ OK");
   liarsAreCaught();
   console.log("[fog-liar] ✓ OK");
   liarWhoHidesIsCaughtLater();
