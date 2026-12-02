@@ -58,6 +58,10 @@
 import { DungeonSession, GameAction, duelCommitHash } from "../game/session.js";
 import { loadClaim } from "./moves.js";
 import { FogStretch, FogWire, isFogWire } from "./fog.js";
+import { PsiEngine, inlinePsi } from "../psi/engine.js";
+import {
+  DUEL_FOE_GRACE_MS, DUEL_TICK_MS, FOG_FOE_GRACE_MS, FOG_OPENING_MS, FOG_TICK_MS,
+} from "../config.js";
 
 /**
  * 16 bytes of randomness as lowercase hex: a duel round's salt (spec §2).
@@ -195,6 +199,20 @@ export interface CoopRunnerOptions {
    * Not part of consensus: the log records rounds, never ticks.
    */
   tickMs?: number;
+  /** Fog duel only: tickMs and foeGraceMs for a hidden round. */
+  fogTickMs?: number;
+  fogFoeGraceMs?: number;
+  /** Fog duel only: added to both deadlines of the first open round after
+      a hidden stretch closes, counted from the close. */
+  openingMs?: number;
+  /**
+   * Fog duel only: where the PSI cryptography runs.  The app passes the
+   * web worker (psi/worker_client.ts); left out, it runs inline on this
+   * thread, which is what the tests use.
+   */
+  psi?: PsiEngine;
+  /** Fog duel only, optional diagnostics: see FogStretchHooks.onTiming. */
+  onFogTiming?: (what: "round" | "opening", ms: number, rounds: number) => void;
   /** Relay poll period. */
   pollMs?: number;
   /** Called after every state change (apply, queue, error) so the UI can redraw. */
@@ -251,6 +269,15 @@ export class CoopRunner {
   /** Round the commit tick is timing, and when that round opened. */
   private tickRound = -1;
   private readonly foeGraceMs: number;
+  private readonly fogTickMs: number;
+  private readonly fogFoeGraceMs: number;
+  private readonly openingMs: number;
+  private readonly psi: PsiEngine;
+  private readonly onFogTiming?: CoopRunnerOptions["onFogTiming"];
+  /** The open round that follows the last hidden stretch to close here:
+      that round gets the opening allowance.  Its tick starts when the
+      round opens, which is when the stretch closed. */
+  private openingRound = -1;
   private tickStartedAt = 0;
   /** When the opponent's commit for THIS round landed, if it has. */
   private foeCommittedAt: number | null = null;
@@ -299,8 +326,13 @@ export class CoopRunner {
     this.names = opts.names;
     this.transport = opts.transport;
     this.graceMs = opts.graceMs ?? 700;
-    this.tickMs = opts.tickMs ?? 3000;
-    this.foeGraceMs = opts.foeGraceMs ?? 600;
+    this.tickMs = opts.tickMs ?? DUEL_TICK_MS;
+    this.foeGraceMs = opts.foeGraceMs ?? DUEL_FOE_GRACE_MS;
+    this.fogTickMs = opts.fogTickMs ?? FOG_TICK_MS;
+    this.fogFoeGraceMs = opts.fogFoeGraceMs ?? FOG_FOE_GRACE_MS;
+    this.openingMs = opts.openingMs ?? FOG_OPENING_MS;
+    this.psi = opts.psi ?? inlinePsi;
+    this.onFogTiming = opts.onFogTiming;
     this.pollMs = opts.pollMs ?? 300;
     this.onChange = opts.onChange;
     this.onNote = opts.onNote ?? (() => {});
@@ -317,6 +349,8 @@ export class CoopRunner {
 
   stop(): void {
     this.stopped = true;
+    // Nothing a worker step still running finishes may be sent or written.
+    this.stretch?.halt("stopped");
     this.intent = null;
     if (this.pollTimer) clearInterval(this.pollTimer);   // legacy, unused
     if (this.graceTimer) clearInterval(this.graceTimer);
@@ -378,13 +412,22 @@ export class CoopRunner {
       onClosed: () => {
         this.choice = null;
         this.choiceRound = -1;
+        this.openingRound = s.roundIndex;
         this.onNote("You are in sight of each other.", "info");
       },
       onFraud: reason => {
         this.fogProblem = reason;
         this.onNote(`Opponent broke the fog protocol: ${reason}`, "warning");
       },
-    });
+      // A step the worker finished: take the next message, if one waits.
+      onProgress: () => {
+        if (this.stopped) return;
+        this.drain();
+        this.onChange();
+      },
+      onHalt: reason => this.giveUp(reason),
+      onTiming: (what, ms, rounds) => this.onFogTiming?.(what, ms, rounds),
+    }, this.psi);
     return this.stretch;
   }
 
@@ -419,7 +462,8 @@ export class CoopRunner {
       next ordinal of this client's stream like any other entry, but the
       engine never sees it. */
   private sendFog(wire: FogWire): void {
-    if (this.fogProblem !== null) return;
+    // A worker step can finish after stop(): what it would send is dropped.
+    if (this.fogProblem !== null || this.stopped) return;
     const n = this.consumed[this.me];
     const sent = this.queues[this.me].get(n);
     if (sent !== undefined) {
@@ -688,6 +732,9 @@ export class CoopRunner {
       const st = this.hidden();
       if (st || this.fogProblem !== null) {
         if (!st) break;
+        // The stretch is still computing its last step (on the worker):
+        // the next message waits for it, so the order stays the inline one.
+        if (st.isBusy) break;
         // After a reload: a choice already sealed for this round is made
         // again BEFORE the next peer message is taken.  That is the order
         // it happened in the first time (a sealed choice is stored before
@@ -1021,10 +1068,20 @@ export class CoopRunner {
     if (this.foeCommittedAt === null && this.foeHasCommitted()) {
       this.foeCommittedAt = Date.now();
     }
+    // A fog duel's hidden rounds, and the round right after an opening,
+    // have deadlines of their own (config.ts says why).
+    let tick = this.tickMs, grace = this.foeGraceMs;
+    if (this.hidden()) {
+      tick = this.fogTickMs;
+      grace = this.fogFoeGraceMs;
+    } else if (round === this.openingRound) {
+      tick += this.openingMs;
+      grace += this.openingMs;
+    }
     const waited = Date.now();
     if (this.foeCommittedAt !== null) {
-      if (waited - this.foeCommittedAt < this.foeGraceMs) return;
-    } else if (waited - this.tickStartedAt < this.tickMs) {
+      if (waited - this.foeCommittedAt < grace) return;
+    } else if (waited - this.tickStartedAt < tick) {
       return;
     }
     this.submitLocal({ type: "wait" });

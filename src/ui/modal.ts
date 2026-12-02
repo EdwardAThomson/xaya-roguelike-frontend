@@ -18,7 +18,10 @@ export interface ModalOptions {
   onDismiss?: () => void;
 }
 
-function escapeHtml(s: string): string {
+/** Text made safe to put into innerHTML.  Anything that can carry another
+    player's bytes (a relayed action's type, a malformed PSI body quoted in an
+    error) must go through this before it reaches the page. */
+export function escapeHtml(s: string): string {
   const map: Record<string, string> = {
     "&": "&amp;",
     "<": "&lt;",
