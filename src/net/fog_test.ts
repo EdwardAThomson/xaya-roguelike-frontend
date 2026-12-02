@@ -80,18 +80,16 @@ class MemoryRelay {
 
 /**
  * localStorage for node, where there is none.  One for the whole test
- * process, which holds BOTH seats, so it keeps only the hidden-round
- * choices, whose keys name the participant.  An open round's key does not
- * (one seat per browser profile), and sharing it let one seat's pumpDuel
- * restore the other's choice and stall; the reloads below all happen in
- * hidden stretches, and the open rounds after them need no stored choice.
+ * process, which holds BOTH seats, like two tabs in one browser profile.
+ * Every stored choice key names its participant, so the seats never read
+ * each other's.
  */
 class MemoryStorage {
   private m = new Map<string, string>();
   get length(): number { return this.m.size; }
   key(i: number): string | null { return [...this.m.keys()][i] ?? null; }
   getItem(k: string): string | null { return this.m.get(k) ?? null; }
-  setItem(k: string, v: string): void { if (k.includes(":fog:")) this.m.set(k, String(v)); }
+  setItem(k: string, v: string): void { this.m.set(k, String(v)); }
   removeItem(k: string): void { this.m.delete(k); }
   clear(): void { this.m.clear(); }
   keys(): string[] { return [...this.m.keys()]; }
