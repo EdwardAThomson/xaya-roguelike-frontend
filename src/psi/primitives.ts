@@ -154,7 +154,7 @@ export function parseBody(letter: BodyLetter, body: string): Uint8Array[] {
   if (nl < 0) throw new Error(`${letter} body: no header line`);
   const header = body.slice(0, nl);
   const m = /^([TAR]) (0|[1-9][0-9]{0,8})$/.exec(header);
-  if (!m || m[1] !== letter) throw new Error(`${letter} body: bad header "${header}"`);
+  if (!m || m[1] !== letter) throw new Error(`${letter} body: bad header`);
   const count = Number(m[2]);
   if (body.length !== nl + 1 + 44 * count)
     throw new Error(`${letter} body: length ${body.length} does not fit count ${count}`);

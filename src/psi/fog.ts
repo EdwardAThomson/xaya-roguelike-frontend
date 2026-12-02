@@ -3,7 +3,10 @@
  * docs/SPEC_psi_fog_duels.md section 4.
  *
  * - 4a: element and padding strings, the sight set padded to exactly
- *   N_TRAVEL * SIGHT_CELLS = 1576 elements, the positions set of N_TRAVEL.
+ *   N_TRAVEL * cap elements, the positions set of N_TRAVEL.  The cap is the
+ *   most tiles one sub-step can see: SIGHT_CELLS = 197 (an open disc) by
+ *   default, or a smaller bound both duellists compute from the public map
+ *   (DuellistInput.sightCap; net/fog.ts mapSightCap).
  * - 4b: psiSeed, and every set handed to the exchange in ascending byte
  *   order, so that given the seed every byte a duellist sends is fixed.
  * - 4c: both directions every round.  In direction `dir` the querier
@@ -38,8 +41,20 @@ export const N_TRAVEL = 8;
 export const SIGHT_RADIUS = 8;
 /** Lattice points with dx*dx + dy*dy <= SIGHT_RADIUS^2. */
 export const SIGHT_CELLS = 197;
-/** Size every sight set is padded to (spec 4a). */
+/** Size every sight set is padded to with the default cap (spec 4a). */
 export const PADDED_SIGHT_SIZE = N_TRAVEL * SIGHT_CELLS;
+
+/** Checks a per-sub-step cap: a whole number from 1 to SIGHT_CELLS. */
+function checkCap(cap: number): void {
+  if (!Number.isSafeInteger(cap) || cap < 1 || cap > SIGHT_CELLS)
+    throw new Error(`sight cap ${cap} is not between 1 and ${SIGHT_CELLS}`);
+}
+
+/** The padded sight set size for a per-sub-step cap. */
+export function paddedSize(cap: number = SIGHT_CELLS): number {
+  checkCap(cap);
+  return N_TRAVEL * cap;
+}
 
 export interface Cell { x: number; y: number; }
 
@@ -100,12 +115,13 @@ export function positionElements(visitId: number, round: number,
 
 /** The real sight set: (k, q) for every q in sightByK[k-1]. */
 export function sightElements(visitId: number, round: number,
-                              sightByK: Cell[][]): string[] {
+                              sightByK: Cell[][], cap: number = SIGHT_CELLS): string[] {
+  checkCap(cap);
   if (sightByK.length !== N_TRAVEL)
     throw new Error(`sight: need exactly ${N_TRAVEL} sub-steps, got ${sightByK.length}`);
   const out: string[] = [];
   sightByK.forEach((cells, i) => {
-    if (cells.length > SIGHT_CELLS) throw new Error(`sight at k=${i + 1} exceeds ${SIGHT_CELLS}`);
+    if (cells.length > cap) throw new Error(`sight at k=${i + 1} exceeds ${cap}`);
     for (const c of cells) out.push(psiElement(visitId, round, i + 1, c.x, c.y));
   });
   return out;
@@ -120,15 +136,16 @@ function checkRealElements(visitId: number, round: number, elements: string[],
 
 /**
  * The sight set as handed to the exchange: the real elements plus padding
- * j = 0, 1, ... up to exactly PADDED_SIGHT_SIZE, all sorted together.
+ * j = 0, 1, ... up to exactly paddedSize(cap), all sorted together.
  */
 export function paddedSightSet(visitId: number, round: number,
-                               realSight: string[]): string[] {
+                               realSight: string[], cap: number = SIGHT_CELLS): string[] {
   checkRealElements(visitId, round, realSight, "sight");
-  if (realSight.length > PADDED_SIGHT_SIZE)
-    throw new Error(`sight set has ${realSight.length} elements, more than ${PADDED_SIGHT_SIZE}`);
+  const size = paddedSize(cap);
+  if (realSight.length > size)
+    throw new Error(`sight set has ${realSight.length} elements, more than ${size}`);
   const all = realSight.slice();
-  for (let j = 0; all.length < PADDED_SIGHT_SIZE; j++) all.push(psiPadding(visitId, round, j));
+  for (let j = 0; all.length < size; j++) all.push(psiPadding(visitId, round, j));
   return sortElements(all);
 }
 
@@ -162,7 +179,18 @@ export interface DuellistInput {
   sight: string[];
   /** Exactly N_TRAVEL position elements, any order. */
   positions: string[];
+  /**
+   * The most tiles one sub-step can see, which the sight set is padded to
+   * per sub-step (default SIGHT_CELLS).  Both duellists must use the same
+   * value: it is also the count each expects of the other's tags.  It must
+   * come from public data only, never from where anyone stands.
+   */
+  sightCap?: number;
 }
+
+/** A duellist's own two bodies, which depend on nothing the peer sends:
+    its tags (Bob role) and its blinded positions (Alice role). */
+export interface Prepared { tags: string; blinded: string; }
 
 export interface Message1 { tags: string; blinded: string; }
 export interface Message2 { tags: string; blinded: string; transformed: string; }
@@ -195,7 +223,13 @@ function requireParticipant(me: DuellistInput, p: 0 | 1, what: string): void {
 /** Bob role of `me` (dir 1 - participant) over its padded sight set. */
 function myTags(me: DuellistInput): string {
   const dir = (1 - me.participant) as Dir;
-  return bobTags(paddedSightSet(me.visitId, me.round, me.sight), me.seed, dir).body;
+  return bobTags(paddedSightSet(me.visitId, me.round, me.sight, me.sightCap),
+                 me.seed, dir).body;
+}
+
+/** The padded tag count `me` sends and expects. */
+function tagCount(me: DuellistInput): number {
+  return paddedSize(me.sightCap);
 }
 
 /** Alice role of `me` (dir = participant) over its positions. */
@@ -210,24 +244,44 @@ function myTransform(me: DuellistInput, peerBlinded: string): string {
   return bobTransform(peerBlinded, bobScalar(me.seed, dir));
 }
 
+/**
+ * A duellist's tags and blinded positions: all the expensive work of its
+ * flight, and none of it depends on the peer.  Participant 0's message 1 is
+ * exactly this; participant 1 can compute it as soon as it has chosen,
+ * before message 1 arrives, and answer with `reply`.
+ */
+export function prepare(me: DuellistInput): Prepared {
+  return { tags: myTags(me), blinded: myBlinded(me) };
+}
+
 /** Participant 0's first message. */
 export function message1(p0: DuellistInput): Message1 {
   requireParticipant(p0, 0, "message 1");
-  return { tags: myTags(p0), blinded: myBlinded(p0) };
+  return prepare(p0);
+}
+
+/** Participant 1's reply to message 1, from its prepared bodies.  The same
+    bytes as message2: only the transform depends on message 1. */
+export function reply(p1: DuellistInput, prepared: Prepared, m1: Message1): Message2 {
+  requireParticipant(p1, 1, "message 2");
+  expectCount(1, "tags", "T", m1.tags, tagCount(p1));
+  expectCount(1, "blinded", "A", m1.blinded, N_TRAVEL);
+  return { tags: prepared.tags, blinded: prepared.blinded,
+           transformed: myTransform(p1, m1.blinded) };
 }
 
 /** Participant 1's reply to message 1. */
 export function message2(p1: DuellistInput, m1: Message1): Message2 {
   requireParticipant(p1, 1, "message 2");
-  expectCount(1, "tags", "T", m1.tags, PADDED_SIGHT_SIZE);
+  expectCount(1, "tags", "T", m1.tags, tagCount(p1));
   expectCount(1, "blinded", "A", m1.blinded, N_TRAVEL);
-  return { tags: myTags(p1), blinded: myBlinded(p1), transformed: myTransform(p1, m1.blinded) };
+  return reply(p1, prepare(p1), m1);
 }
 
 /** Participant 0's closing message, answering message 2's blinded points. */
 export function message3(p0: DuellistInput, m2: Message2): Message3 {
   requireParticipant(p0, 0, "message 3");
-  expectCount(2, "tags", "T", m2.tags, PADDED_SIGHT_SIZE);
+  expectCount(2, "tags", "T", m2.tags, tagCount(p0));
   expectCount(2, "blinded", "A", m2.blinded, N_TRAVEL);
   expectCount(2, "transformed", "R", m2.transformed, N_TRAVEL);
   return { transformed: myTransform(p0, m2.blinded) };
@@ -249,13 +303,13 @@ export function finalise(me: DuellistInput, t: RoundTranscript): RoundResult {
   let tags: string | undefined, transformed: string | undefined;
   if (me.participant === 0) {
     if (!t.m2) throw new PsiProtocolError(2, "message", "missing");
-    expectCount(2, "tags", "T", t.m2.tags, PADDED_SIGHT_SIZE);
+    expectCount(2, "tags", "T", t.m2.tags, tagCount(me));
     expectCount(2, "transformed", "R", t.m2.transformed, N_TRAVEL);
     tags = t.m2.tags; transformed = t.m2.transformed;
   } else {
     if (!t.m1) throw new PsiProtocolError(1, "message", "missing");
     if (!t.m3) throw new PsiProtocolError(3, "message", "missing");
-    expectCount(1, "tags", "T", t.m1.tags, PADDED_SIGHT_SIZE);
+    expectCount(1, "tags", "T", t.m1.tags, tagCount(me));
     expectCount(3, "transformed", "R", t.m3.transformed, N_TRAVEL);
     tags = t.m1.tags; transformed = t.m3.transformed;
   }

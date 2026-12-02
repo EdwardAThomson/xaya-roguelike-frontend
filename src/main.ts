@@ -30,7 +30,8 @@ import { MoveClient, createMoveClient, Settlement } from "./net/moves.js";
 import { layoutSegments, SegmentNode, hitTestSegment } from "./game/overworld.js";
 import { drawOverworld, NODE_SIZE, CELL, PlayerMarker, OverworldView } from "./render/overworld.js";
 import { drawDungeonMap } from "./render/dungeonmap.js";
-import { initPsi } from "./psi/backend.js";
+import { startPsiEngine } from "./psi/worker_client.js";
+import { PsiEngine } from "./psi/engine.js";
 import {
   DEFAULT_GSP_URL, DEFAULT_PROXY_URL, isHostedOrigin,
   ABANDON_WINDOW_BLOCKS, COOP_CHECKPOINT_ACTIONS, COOP_HEARTBEAT_MS,
@@ -62,7 +63,7 @@ import {
 } from "./net/validator.js";
 import { waitForMove, MoveOutcome } from "./net/pending.js";
 import { showErrorModal, showModal, showConfirmModal, showChoiceModal, showAmountModal,
-         showStakeModal, showProgressModal, type ItemStakeRow } from "./ui/modal.js";
+         showStakeModal, showProgressModal, escapeHtml, type ItemStakeRow } from "./ui/modal.js";
 import { showOverlay, hideOverlay } from "./ui/overlay.js";
 import { lookupItem } from "./game/items.js";
 
@@ -1508,13 +1509,12 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
   // block it went active in (ENGINE_BATCH item 19).  The GSP hands the
   // salt over ready-made, so no client can derive it differently.
   const runSalt = v.run_salt ?? "";
-  if (isFog) {
-    // The one asynchronous step of the PSI module: load its fast backend
-    // before the first exchange.  If that fails the module still works on
-    // its slow fallback, which is a worse duel but a correct one.
-    try { await initPsi(); }
-    catch (e) { console.warn("PSI backend failed to load; using the fallback", e); }
-  }
+  // A fog duel's PSI work runs in a web worker, so a flight does not
+  // freeze the page.  Started once per page and shared; if no worker can
+  // start it loads libsodium here and runs on the main thread, which is a
+  // hitchier duel but the same one.
+  let psi: PsiEngine | undefined;
+  if (isFog) psi = await startPsiEngine();
   const s = isDuel
     ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog,
                                 runSalt)
@@ -1540,6 +1540,10 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
     me: meIdx,
     names,
     transport: new ProxyRelayTransport(DEFAULT_PROXY_URL, v.id, myName),
+    psi,
+    onFogTiming: (what, ms, rounds) => console.debug(what === "round"
+      ? `[fog] hidden round: ${ms} ms from choice to answer`
+      : `[fog] opening of ${rounds} round(s): ${ms} ms from reveal to written`),
     onChange: coopOnChange,
     onNote: (text, kind) => s.addMessage(text, kind),
   });
@@ -5405,7 +5409,7 @@ function duelOutcomeLine(): string {
     if (session.gameOver) turnLine = duel ? duelOutcomeLine() : "Run over.";
     else if (me().dead || me().exited) turnLine = "Spectating until the run ends.";
     else if (duel && coop.fogProblem !== null)
-      turnLine = `This duel has stopped: ${coop.fogProblem}. ` +
+      turnLine = `This duel has stopped: ${escapeHtml(coop.fogProblem)}. ` +
                  `It can only end by the timeout now.`;
     else if (duel) {
       // A duel round asks for one choice and then runs itself, so the
@@ -5428,7 +5432,7 @@ function duelOutcomeLine(): string {
     else if (coop.myTurn) turnLine = "Your move.";
     else turnLine = `Waiting for ${coop.waitingOn}...`;
     const relay = coop.transportError
-      ? `<div style="color:#c44;font-size:11px">Relay: ${coop.transportError}</div>` : "";
+      ? `<div style="color:#c44;font-size:11px">Relay: ${escapeHtml(coop.transportError)}</div>` : "";
     const cp = partnerCheckpoint();
     let cpLine = "";
     if (!session.gameOver) {
@@ -5487,7 +5491,7 @@ function duelOutcomeLine(): string {
   if (session.gameOver && (coop || coopSolo)) {
     if (coopSettleError) {
       endButtons = `
-        <div style="margin-top:6px;color:#c44;font-size:11px">${coopSettleError}</div>
+        <div style="margin-top:6px;color:#c44;font-size:11px">${escapeHtml(coopSettleError)}</div>
         <button data-action="coop-settle-retry" class="action-btn action-enter" ${busy ? "disabled" : ""}>Retry settlement</button>`;
     } else {
       endButtons = `<div style="margin-top:6px;color:#888;font-size:11px">${coopSolo ? "Settling alone on-chain..." : coop!.me === 0 ? "Settling on-chain (you submit once your partner confirms)..." : "Confirming on-chain; the host settles..."}</div>`;
@@ -5599,7 +5603,9 @@ function updateDungeonMessages(): void {
 
   const recent = session.messages.slice(-8);
   el.innerHTML = recent.map(m =>
-    `<div class="msg-${m.type}">${m.text}</div>`
+    // Escaped: a message can quote another player's bytes (a relayed
+    // action's type, a malformed PSI body), and this is innerHTML.
+    `<div class="msg-${m.type}">${escapeHtml(m.text)}</div>`
   ).join("");
   el.scrollTop = el.scrollHeight;
 }

@@ -19,10 +19,45 @@ import { DungeonSession, GameAction, PlayerSetup } from "../game/session.js";
 import { Tile, WIDTH, HEIGHT } from "../game/dungeon.js";
 import { settleLogHash } from "../game/settle.js";
 import { CoopMessage, CoopRunner, CoopTransport } from "./coop.js";
-import { FogStretch, FogWire } from "./fog.js";
+import { FogStretch, FogWire, mapSightCap } from "./fog.js";
+import { SIGHT_CELLS, SIGHT_RADIUS } from "../psi/fog.js";
 import { initPsi } from "../psi/backend.js";
+import { PsiEngine, inlinePsi } from "../psi/engine.js";
+import { finalise, message1, message2, message3, positionElements, prepare, psiSeed, reply,
+         sightElements } from "../psi/fog.js";
+import { auditPeer } from "../psi/audit.js";
 
 function sleep(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
+
+/**
+ * The inline engine, but every step finishes a few milliseconds after the
+ * call, as on the web worker.  The runs below go once with each engine:
+ * the worker's ordering (a stretch busy between a call and its answer) is
+ * then covered by `npm test` without a browser.
+ */
+let delayN = 0;
+function later<T>(f: () => T): Promise<T> {
+  return new Promise((resolve, reject) => setTimeout(() => {
+    try { resolve(f()); } catch (e) { reject(e); }
+  }, 1 + (delayN++ % 4)));
+}
+const delayedPsi: PsiEngine = {
+  kind: "worker",
+  message1: p0 => later(() => message1(p0)),
+  message2: (p1, m1) => later(() => message2(p1, m1)),
+  message3: (p0, m2) => later(() => message3(p0, m2)),
+  prepare: me => later(() => prepare(me)),
+  reply: (p1, prepared, m1) => later(() => reply(p1, prepared, m1)),
+  finalise: (me, t) => later(() => finalise(me, t)),
+  audit: (o, t) => later(() => auditPeer(o, t)),
+};
+/** The engine the runners and stretches of the current pass use. */
+let PSI: PsiEngine = inlinePsi;
+/** Runner options shared by every runner here: only the driver chooses. */
+function quietDeadlines() {
+  return { tickMs: 3600000, foeGraceMs: 3600000, fogTickMs: 3600000,
+           fogFoeGraceMs: 3600000, psi: PSI };
+}
 
 const VISIT_ID = 4242;
 const SEED = "duel-parity-1";
@@ -141,7 +176,7 @@ async function honestPairConverges(): Promise<void> {
     session: sessions[i], me: i, names, transport: relay.transport(n),
     // Only the driver chooses: the exchange is slow enough on the current
     // crypto backend that a short tick would commit waits over it.
-    tickMs: 3600000, foeGraceMs: 3600000, pollMs: 5,
+    ...quietDeadlines(), pollMs: 5,
     onChange: () => {},
     onNote: (t, kind) => { if (kind === "warning") notes.push(`${n}: ${t}`); },
   }));
@@ -221,6 +256,7 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
   const sessions = [fogSession(), fogSession()];
   const queues: FogWire[][] = [[], []];     // queues[i]: messages FOR i
   const frauds: (string | null)[] = [null, null];
+  const halts: (string | null)[] = [null, null];
   const closed = [false, false];
   const st = [0, 1].map(i => new FogStretch(sessions[i], i as 0 | 1, {
     send: w => {
@@ -229,6 +265,7 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
     },
     onClosed: () => { closed[i] = true; },
     onFraud: r => { frauds[i] = r; },
+    onHalt: r => { halts[i] = r; },
   }));
   prepare?.(st, sessions);
 
@@ -237,7 +274,82 @@ function directPair(tamper: (from: number, w: FogWire) => FogWire | null,
   for (let guard = 0; guard < 50 && (queues[0].length || queues[1].length); guard++)
     for (let i = 0; i < 2; i++)
       while (queues[i].length) st[i].onPeer(queues[i].shift()!);
-  return { sessions, frauds, closed };
+  return { sessions, frauds, closed, halts, stretches: st };
+}
+
+/**
+ * The padding cap is the map's, not the duellists': the same for any two
+ * sessions of the map wherever the players stand, at least what any tile
+ * sees, below the open-field 197, and the exact size of every tag body
+ * whatever the real sight was, so a flight's size and work never vary.
+ */
+function padIsPublicAndConstant(): void {
+  const a = fogSession(), b = fogSession();
+  b.players[0].x = a.players[1].x; b.players[0].y = a.players[1].y;   // moved
+  const cap = mapSightCap(a);
+  if (mapSightCap(b) !== cap || mapSightCap(fogSession()) !== cap)
+    throw new Error("[fog-pad] the cap depends on more than the map");
+  if (cap >= SIGHT_CELLS || cap < 1) throw new Error(`[fog-pad] cap ${cap}`);
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      if (a.dungeon.getTile(x, y) === Tile.Wall) continue;
+      let n = 0;
+      for (let qy = 0; qy < HEIGHT; qy++)
+        for (let qx = 0; qx < WIDTH; qx++)
+          if (a.dungeon.getTile(qx, qy) !== Tile.Wall
+                && Math.abs(qx - x) <= SIGHT_RADIUS && Math.abs(qy - y) <= SIGHT_RADIUS
+                && a.sees(x, y, qx, qy)) n++;
+      if (n > cap) throw new Error(`[fog-pad] ${x},${y} sees ${n} > cap ${cap}`);
+    }
+  // Every tag body in a real exchange holds exactly 8 * cap tags.
+  const counts: number[] = [];
+  const pads: number[] = [];
+  const r = directPair((_f, w) => {
+    if (w.kind === "m1" || w.kind === "m2") {
+      counts.push(Number(w.tags.split("\n")[0].split(" ")[1]));
+      pads.push(w.pad);
+    }
+    return w;
+  });
+  if (r.frauds[0] || r.frauds[1] || !r.closed[0] || !r.closed[1])
+    throw new Error(`[fog-pad] honest pair failed: ${r.frauds.join(" / ")}`);
+  if (counts.length !== 2 || counts.some(c => c !== 8 * cap) || pads.some(p => p !== cap))
+    throw new Error(`[fog-pad] tag counts [${counts}] pads [${pads}], expected ${8 * cap}/${cap}`);
+  console.log(`[fog-pad] cap ${cap} from the map alone (open field ${SIGHT_CELLS}); `
+              + `both flights carry exactly ${8 * cap} tags`);
+
+  // And the bytes a duellist sends are the same length whatever it sees:
+  // one tile a step (a dead end) or the cap itself (the widest view).
+  const walk = Array.from({ length: 8 }, () => ({ x: 40, y: 20 }));
+  const lengths = [1, 8, 36, cap].map(n => {
+    const cells = Array.from({ length: n }, (_, i) => ({ x: 30 + (i % 10), y: 10 + Math.floor(i / 10) }));
+    const p = prepare({
+      visitId: VISIT_ID, round: 3, participant: 1, seed: psiSeed(VISIT_ID, 3, 1, SALTS[1]),
+      sight: sightElements(VISIT_ID, 3, walk.map(() => cells), cap),
+      positions: positionElements(VISIT_ID, 3, walk), sightCap: cap,
+    });
+    return p.tags.length + p.blinded.length;
+  });
+  if (new Set(lengths).size !== 1)
+    throw new Error(`[fog-pad] flight length varies with what is seen: [${lengths}]`);
+  console.log(`[fog-pad] a flight is ${lengths[0]} bytes whether 1, 8, 36 or ${cap} tiles a step are seen`);
+
+  // A peer that pads differently, or an older client that sends no pad,
+  // stops the duel as a version mismatch, not as an accusation.
+  for (const [what, pad] of [["a different pad", cap + 1], ["no pad (older client)", undefined],
+                             ["a pad that is markup", "<img src=x onerror=alert(1)>"]] as
+       [string, unknown][]) {
+    const m = directPair((from, w) => {
+      if (from === 0 && w.kind === "m1") (w as { pad?: unknown }).pad = pad;
+      return w;
+    });
+    if (!m.halts[1] || !m.halts[1].includes("same version") || m.frauds[1]
+          || m.halts[1].includes("<"))
+      throw new Error(`[fog-pad] ${what}: halt "${m.halts[1]}", fraud "${m.frauds[1]}"`);
+    if (m.closed[1] || m.sessions[1].mergedLog.length !== 0)
+      throw new Error(`[fog-pad] ${what}: wrote rounds anyway`);
+    console.log(`[fog-pad] ${what}: stopped, not accused (${m.halts[1]})`);
+  }
 }
 
 function flipChar(body: string, at: number): string {
@@ -439,7 +551,7 @@ function rigRunner(rig: Rig, i: number): CoopRunner {
   return new CoopRunner({
     session: rig.sessions[i], me: i, names: NAMES,
     transport: rig.relay.transport(NAMES[i], rig.gates[i]),
-    tickMs: 3600000, foeGraceMs: 3600000, pollMs: 5,
+    ...quietDeadlines(), pollMs: 5,
     onChange: () => {},
     onNote: (t, kind) => { if (kind === "warning") rig.notes.push(`${NAMES[i]}: ${t}`); },
   });
@@ -715,10 +827,65 @@ async function reloadsResume(): Promise<void> {
   await reloadWithBadStoredChoice("altered");
 }
 
+/**
+ * directPair with the delayed engine: messages are handed over only while
+ * the receiving stretch is not busy, as the runner does.
+ */
+async function directPairLater(tamper: (from: number, w: FogWire) => FogWire | null) {
+  const sessions = [fogSession(), fogSession()];
+  const queues: FogWire[][] = [[], []];
+  const frauds: (string | null)[] = [null, null];
+  const closed = [false, false];
+  const st = [0, 1].map(i => new FogStretch(sessions[i], i as 0 | 1, {
+    send: w => {
+      const out = tamper(i, JSON.parse(JSON.stringify(w)) as FogWire);
+      if (out) queues[1 - i].push(out);
+    },
+    onClosed: () => { closed[i] = true; },
+    onFraud: r => { frauds[i] = r; },
+  }, delayedPsi));
+  st[1].choose({ type: "wait" }, SALTS[1]);
+  st[0].choose({ type: "travel", dx: 0, dy: -1 }, SALTS[0]);
+  for (let guard = 0; guard < 2000; guard++) {
+    if (!queues[0].length && !queues[1].length && !st[0].isBusy && !st[1].isBusy) break;
+    for (let i = 0; i < 2; i++)
+      while (queues[i].length && !st[i].isBusy) st[i].onPeer(queues[i].shift()!);
+    await sleep(2);
+  }
+  return { sessions, frauds, closed };
+}
+
+async function liarsAreCaughtLater(): Promise<void> {
+  const honest = await directPairLater((_f, w) => w);
+  if (honest.frauds[0] || honest.frauds[1] || !honest.closed[0] || !honest.closed[1])
+    throw new Error(`[fog-liar] honest pair, later: ${honest.frauds.join(" / ")}`);
+  const h = honest.sessions.map(s => settleLogHash(VISIT_ID, s.mergedLog));
+  if (h[0] !== h[1] || honest.sessions[0].mergedLog.length !== 6)
+    throw new Error("[fog-liar] honest pair, later: did not write the same round");
+  console.log("[fog-liar] honest pair, later: both wrote the round");
+  expectCaught("a wrong tag, later", 1, await directPairLater((from, w) => {
+    if (from === 0 && w.kind === "m1") w.tags = flipChar(w.tags, 20);
+    return w;
+  }), "message 1 tags");
+  expectCaught("too many blinded points, later", 1, await directPairLater((from, w) => {
+    if (from === 0 && w.kind === "m1") {
+      const lines = w.blinded.split("\n");
+      w.blinded = `A ${lines.length - 1}\n` + lines.slice(1, -1).concat(lines[1]).join("\n") + "\n";
+    }
+    return w;
+  }), "count");
+  expectCaught("opening a different action, later", 1, await directPairLater((from, w) => {
+    if (from === 0 && w.kind === "open") w.rounds[0].action = { type: "wait" };
+    return w;
+  }), "does not match the commitment");
+}
+
 async function main(): Promise<void> {
   // The one async step: load libsodium.  Without it everything below still
   // passes, on the slow fallback backend.
   await initPsi();
+  padIsPublicAndConstant();
+  console.log("[fog-pad] ✓ OK");
   liarsAreCaught();
   console.log("[fog-liar] ✓ OK");
   liarWhoHidesIsCaughtLater();
@@ -726,6 +893,14 @@ async function main(): Promise<void> {
   await honestPairConverges();
   await reloadsResume();
   console.log("[fog-reload] ✓ OK");
+
+  // Again, with every PSI step answered later, as by the web worker.
+  console.log("[fog-later] the same runs with each PSI step finishing after its call");
+  PSI = delayedPsi;
+  await liarsAreCaughtLater();
+  await honestPairConverges();
+  await reloadsResume();
+  console.log("[fog-later] ✓ OK");
 }
 
 main().catch(e => { console.error(String(e)); throw e; });

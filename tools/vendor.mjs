@@ -8,10 +8,17 @@
 // packages, the exact files are copied next to the compiled output: dist/
 // is already what a deploy publishes, so nothing else has to change.
 //
+// A web worker, though, sees no import map.  The PSI worker (dist/psi/
+// worker.js) imports the same modules the page does, so after copying, the
+// bare package specifiers are rewritten to relative paths, in the vendored
+// files and in dist/psi/ alike.  Both then load with or without the map; the
+// map stays for a dist/psi/ that plain `tsc` has just rewritten back.
+//
 // Run by `npm run build` and `npm test`, after tsc.
 
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
+  from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,3 +59,49 @@ for (const [pkg, file] of [
 }
 
 console.log(`[vendor] ${files} files into dist/vendor`);
+
+// ---------------------------------------------------------------------------
+// Bare specifiers to relative paths (see the top of this file).
+
+/** Where each bare specifier the PSI code uses lives under dist/vendor. */
+function vendorPath(spec) {
+  for (const pkg of ["@noble/curves/", "@noble/hashes/"])
+    if (spec.startsWith(pkg)) return join(out, spec);
+  if (spec === "libsodium-wrappers-sumo") return join(out, "libsodium", "libsodium-wrappers.mjs");
+  if (spec === "libsodium-sumo") return join(out, "libsodium", "libsodium-sumo.mjs");
+  return null;
+}
+
+// A quoted string that is exactly one of those specifiers.  They only ever
+// appear as import specifiers (backend.ts names libsodium through a
+// variable, so that string is caught here too).
+const BARE = /(["'])(@noble\/(?:curves|hashes)\/[A-Za-z0-9_./-]+|libsodium-wrappers-sumo|libsodium-sumo)\1/g;
+
+function rewrite(file) {
+  const src = readFileSync(file, "utf8");
+  let n = 0;
+  const outSrc = src.replace(BARE, (whole, q, spec) => {
+    const target = vendorPath(spec);
+    if (!target) return whole;
+    let rel = relative(dirname(file), target).split(sep).join("/");
+    if (!rel.startsWith(".")) rel = "./" + rel;
+    n++;
+    return q + rel + q;
+  });
+  if (n > 0) writeFileSync(file, outSrc);
+  return n;
+}
+
+function rewriteTree(dir) {
+  let n = 0;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) n += rewriteTree(p);
+    else if (name.endsWith(".js") || name.endsWith(".mjs")) n += rewrite(p);
+  }
+  return n;
+}
+
+const specs = rewriteTree(out) + rewriteTree(join(root, "dist", "psi"));
+console.log(`[vendor] ${specs} package imports made relative`);
+
