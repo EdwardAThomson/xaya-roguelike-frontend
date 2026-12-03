@@ -58,7 +58,7 @@ import {
   validateDiscover, validateTravel, validateEnterChannel,
   validateUseItem, validateAllocateStat, validateEquip, validateUnequip,
   validateDiscard,
-  validateGateWalk,
+  validateGateWalk, validateRegister,
   discoveryCooldownRemaining, neighbour, segName,
 } from "./net/validator.js";
 import { waitForMove, MoveOutcome } from "./net/pending.js";
@@ -3489,6 +3489,8 @@ async function doGateWalk(dir: string): Promise<void> {
 
 async function doRegister(): Promise<void> {
   if (busy || !moves || !connState?.playerName) return;
+  // The GSP registers only plain names, and refuses the rest silently.
+  if (!handleValidation(validateRegister(connState.playerName))) return;
   busy = true;
   updateSidebar();
   try {
@@ -5387,7 +5389,8 @@ function updateDungeonStats(): void {
  * How a finished duel reads.  The winner is whoever is left when at most
  * one participant is active, which is NOT the same as "survived": a
  * conceder walked out through a gate and still lost, so this reads the
- * engine's latched winner rather than anyone's exit state.
+ * engine's latched winner rather than anyone's exit state.  Plain text:
+ * the caller escapes it where it is drawn.
  */
 function duelOutcomeLine(): string {
   if (!session || !coop) return "Duel over.";
@@ -5397,8 +5400,8 @@ function duelOutcomeLine(): string {
   const loser = session.players[w === 0 ? 1 : 0];
   const how = loser.exited ? "conceded" : "fell";
   return won
-    ? `You win \u2014 ${h(coop.names[w === 0 ? 1 : 0])} ${how}. Settle to take the pot.`
-    : `You ${how === "conceded" ? "conceded" : "lost"} \u2014 ${h(coop.names[w])} takes the pot.`;
+    ? `You win \u2014 ${coop.names[w === 0 ? 1 : 0]} ${how}. Settle to take the pot.`
+    : `You ${how === "conceded" ? "conceded" : "lost"} \u2014 ${coop.names[w]} takes the pot.`;
 }
 
   // Co-op: partner, turn state, projected reward shares, relay health.
@@ -5425,11 +5428,13 @@ function duelOutcomeLine(): string {
              `<span class="stat-value">${state} \u00b7 ${c.kills}K \u00b7 ~${c.xp}xp ~${c.gold}g</span></div>`;
     }).join("");
     const duel = session.isDuel();
+    // Plain text, names and a peer's error text included: it is escaped
+    // once, where it is drawn below, so nothing here escapes its parts.
     let turnLine: string;
     if (session.gameOver) turnLine = duel ? duelOutcomeLine() : "Run over.";
     else if (me().dead || me().exited) turnLine = "Spectating until the run ends.";
     else if (duel && coop.fogProblem !== null)
-      turnLine = `This duel has stopped: ${escapeHtml(coop.fogProblem)}. ` +
+      turnLine = `This duel has stopped: ${coop.fogProblem}. ` +
                  `It can only end by the timeout now.`;
     else if (duel) {
       // A duel round asks for one choice and then runs itself, so the
@@ -5487,7 +5492,7 @@ function duelOutcomeLine(): string {
       <div style="margin-top:6px;border-top:1px solid #333;padding-top:6px">
         ${header}
         ${rows}
-        <div style="color:#aaa;font-size:11px">${turnLine}</div>
+        <div style="color:#aaa;font-size:11px">${h(turnLine)}</div>
         ${exitLine}
         ${footnote}
         ${cpLine}

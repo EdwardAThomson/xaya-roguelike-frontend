@@ -34,6 +34,7 @@ export type ValidationErrorCode =
   | "hub_no_channel"
   | "no_item"
   | "not_registered"
+  | "invalid_name"
   | "no_stat_points"
   | "dead"
   | "invalid_slot"
@@ -104,6 +105,30 @@ function err(
   code: ValidationErrorCode, title: string, message: string,
 ): ValidationResult {
   return { ok: false, code, title, message };
+}
+
+/** Mirror of moveparser.hpp MAX_PLAYER_NAME_BYTES. */
+export const MAX_PLAYER_NAME_BYTES = 32;
+
+/**
+ * Mirror of moveparser.cpp::IsValidPlayerName: 1 to 32 characters, each an
+ * ASCII letter, a digit, '_', '-' or '.'.  The GSP refuses to register
+ * anything else (markup, spaces, look-alike and invisible characters), and
+ * like every refusal it does so silently.
+ */
+export function isValidPlayerName(name: string): boolean {
+  return /^[A-Za-z0-9_.-]{1,32}$/.test(name);
+}
+
+/** Mirror of moveparser.cpp::HandleRegister's name check. */
+export function validateRegister(name: string): ValidationResult {
+  if (!isValidPlayerName(name)) {
+    return err("invalid_name", "That name cannot be registered",
+      `A character name is 1 to ${MAX_PLAYER_NAME_BYTES} characters: letters ` +
+      `(a-z, A-Z), digits, and the symbols _ - . only. No spaces or other ` +
+      `characters. Pick another name and connect again.`);
+  }
+  return { ok: true };
 }
 
 /** How many blocks until this player can discover again (0 = ready now). */
