@@ -167,15 +167,21 @@ export async function activeTab(c) {
  *
  * opts.collect: if true, detour to the nearest reachable ground item first.
  * opts.preferDir: which gate to leave by (default: entry gate / come back).
+ * opts.waypoints: [{x, y}] tiles to walk onto, in order, before heading for
+ *   a gate (treasure chests); one found unreachable is skipped.
  */
 export async function runOutViaGate(c, opts = {}) {
   const { state, map, call } = c;
   const walls = (await map())?.walls;
   if (!walls) throw new Error("runOutViaGate: no map");
   const tried = new Set();   // ground-item tiles we have already tried to grab
+  const waypoints = [...(opts.waypoints ?? [])];
+  let last = null;
+  let exitGate = null;     // with preferNonEntry: the gate we are heading for
 
-  for (let t = 0; t < 600; t++) {
+  for (let t = 0; t < (opts.maxSteps ?? 600); t++) {
     const s = await state();
+    last = s;
     if (!s.player?.in_channel) return s;
     if (s.modal) { await c.acceptRootModal(); await sleep(200); continue; }
     if (s.busy) { await sleep(150); continue; }
@@ -208,8 +214,16 @@ export async function runOutViaGate(c, opts = {}) {
     const adj = sess.monsters.find(
       (m) => Math.abs(m.x - sess.playerX) <= 1 && Math.abs(m.y - sess.playerY) <= 1);
     let target = null;
+    while (waypoints.length
+           && waypoints[0].x === sess.playerX && waypoints[0].y === sess.playerY)
+      waypoints.shift();
     if (adj) {
       target = adj;
+    } else if (waypoints.length) {
+      const w = waypoints[0];
+      const st = bfsStep(walls, sess.playerX, sess.playerY, w.x, w.y);
+      if (st && (st[0] || st[1])) target = w;
+      else { waypoints.shift(); continue; }
     } else if (opts.collect && sess.groundItems.length) {
       let best = null, bestLen = Infinity;
       for (const g of sess.groundItems) {
@@ -228,8 +242,11 @@ export async function runOutViaGate(c, opts = {}) {
         // genuinely traverses the segment. An instant exit back through the
         // entry gate does not count as a survived run (so it never confirms a
         // provisional segment); a real traversal does.
+        // The farthest such gate is picked once and kept: re-picking it every
+        // step flips between two gates once the player is mid-map (after
+        // waypoints) and the walk oscillates on the spot.
         const entry = s.player.active_visit?.entry_direction;
-        let best = null, bestLen = -1;
+        let best = exitGate, bestLen = exitGate ? Infinity : -1;
         for (const g of sess.gates) {
           if (g.direction === entry) continue;
           const st = bfsStep(walls, sess.playerX, sess.playerY, g.x, g.y);
@@ -238,7 +255,7 @@ export async function runOutViaGate(c, opts = {}) {
             if (len > bestLen) { bestLen = len; best = g; }
           }
         }
-        target = best;
+        target = exitGate = best;
       }
       if (!target) {
         const dir = opts.preferDir || s.player.active_visit?.entry_direction
@@ -248,11 +265,15 @@ export async function runOutViaGate(c, opts = {}) {
     }
 
     const step = bfsStep(walls, sess.playerX, sess.playerY, target.x, target.y);
+    if (process.env.ROG_DEBUG && t % 20 === 0)
+      console.log(`[walk ${t}] at ${sess.playerX},${sess.playerY} -> ${target.x},${target.y} step ${step}`);
     if (!step || (!step[0] && !step[1])) { await call("input", "wait"); await sleep(120); continue; }
     await call("input", "move", step[0], step[1]);
     await sleep(120);
   }
-  throw new Error("runOutViaGate: timed out still in channel");
+  const ls = last?.session;
+  throw new Error("runOutViaGate: timed out still in channel"
+                  + (ls ? ` at (${ls.playerX}, ${ls.playerY}), hp ${ls.hp}, modal ${last.modal}` : ""));
 }
 
 /**

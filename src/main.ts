@@ -5750,6 +5750,13 @@ if (typeof location !== "undefined"
           .map(m => ({ x: m.x, y: m.y, hp: m.hp, attack: m.attack })),
         groundItems: session.groundItems
           .map(g => ({ x: g.x, y: g.y, item: g.itemId })),
+        // Treasure chests (backend SPEC_chests.md): every participant's,
+        // with whether the owner has stood on it.
+        chests: chestsOf(session).map(c => ({
+          owner: c.owner, index: c.index, x: c.x, y: c.y, item: c.itemId,
+          opened: session!.hasVisited(c.owner, c.x, c.y),
+        })),
+        me: myIndex(),
       } : null,
       segments: connState?.segments
         ? Array.from(connState.segments.values()).map(s => ({
