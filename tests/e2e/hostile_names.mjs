@@ -15,9 +15,13 @@
  *   3. the payloads were in fact drawn, as text, so the check is not
  *      passing because nothing was rendered.
  *
- * Three passes: an ordinary player in a hostile world, the same player
- * sitting in a hostile host's open visit, and a player whose own name is
- * the payload.
+ * Five passes: an ordinary player in a hostile world; the same player
+ * sitting in a hostile host's open visit; a player whose own name is the
+ * payload; a live co-op run with a hostile partner whose relay refuses this
+ * client with a markup message; and a whole duel, fought and lost to a
+ * hostile opponent (the real CoopRunner in this process, over a relay this
+ * script serves), for the run panel, the checkpoint lines, the combat log
+ * and the outcome line.
  *
  * Run:  npm run build && npm run e2e:hostile
  * Env:  ROG_HEADLESS=0 to watch; ROG_CHROMIUM=<path> for another browser;
@@ -44,11 +48,11 @@ const E = {
   host: evil("HOST"), roamer: evil("ROAMER"), finder: evil("FINDER"),
   item: evil("ITEM"), slot: evil("SLOT"), spell: evil("SPELL"),
   staked: evil("STAKED"), status: evil("STATUS"), mode: evil("MODE"),
-  dir: evil("DIR"), self: evil("SELF"),
+  dir: evil("DIR"), self: evil("SELF"), relay: evil("RELAY"),
 };
 
 /** The world the fake GSP reports, for a player called `me`. */
-function world(me, { inVisit }) {
+function world(me, { inVisit, run, partner, refuseRelay }) {
   const stats = { strength: 5, dexterity: 5, constitution: 5, intelligence: 5 };
   const lite = (name, segment) => ({
     name, level: 3, gold: 50, kills: 1, deaths: 0, visits_completed: 2,
@@ -71,7 +75,11 @@ function world(me, { inVisit }) {
     combat_record: { kills: 1, deaths: 0, visits_completed: 2 },
     registered_height: 900, last_discover_height: 0,
     effective_stats: { attack_power: 6, defense: 3, equip_attack: 1, equip_defense: 1, ...stats },
-    inventory: [
+    // A live run feeds the inventory to the engine, so it gets a plain one.
+    inventory: run ? [
+      { rowid: 1, item_id: "short_sword", quantity: 1, slot: "weapon" },
+      { rowid: 2, item_id: "health_potion", quantity: 1, slot: "bag" },
+    ] : [
       { rowid: 1, item_id: E.item, quantity: 2, slot: "bag" },
       { rowid: 2, item_id: "short_sword", quantity: 1, slot: E.slot },
       { rowid: 3, item_id: E.item + "2", quantity: 1, slot: "weapon", item_data: E.item },
@@ -82,7 +90,30 @@ function world(me, { inVisit }) {
       : null,
   };
   const parts = inVisit ? [E.host, me, E.roamer] : [E.host];
-  const visitInfo = v => ({
+  // A run in progress: visit 9, active, this player and a hostile partner.
+  // The partner is strong and this player frail, so a duel ends quickly.
+  const runVisit = run && {
+    id: 9, segment: east, initiator: partner, status: "active", depth: 1,
+    max_players: run === "duel" ? 2 : 4, created_height: 990, players: 2,
+    mode: run, stake: 0, pot: 0,
+  };
+  const others = {};
+  if (run) {
+    player.active_visit = { visit_id: 9, segment: east, entry_direction: "", run_salt: "salt" };
+    const strong = { ...stats, strength: 60 };
+    others[partner] = {
+      ...player, name: partner, stats: strong, hp: 200, max_hp: 200, active_visit: player.active_visit,
+      effective_stats: { attack_power: 60, defense: 30, equip_attack: 20, equip_defense: 20, ...strong },
+    };
+  }
+  const runInfo = () => ({
+    ...runVisit, seed: "abc", participants: [partner, me],
+    joined_at: { [partner]: 0, [me]: 0 }, entry_directions: { [partner]: "", [me]: "" },
+    // A checkpoint from long ago, so the "gone quiet" line is drawn too.
+    confirms: { [partner]: { h: "00", n: 0, height: 900 } },
+    started_height: 990, run_salt: "salt",
+  });
+  const visitInfo = v => v.id === 9 ? runInfo() : ({
     ...v, seed: "seed", participants: v.id === 5 ? parts : [E.host],
     joined_at: Object.fromEntries(parts.map(p => [p, 0])),
     entry_directions: Object.fromEntries(parts.map(p => [p, p === me ? "west" : E.dir])),
@@ -92,7 +123,7 @@ function world(me, { inVisit }) {
   });
   const segInfo = {
     x: 1, y: 0, discoverer: E.finder, seed: "abc", depth: 1, max_players: 4,
-    created_height: 950, confirmed: true, constraint_dir: "west",
+    created_height: 950, confirmed: true, constraint_dir: run ? "" : "west",
     gates: { west: { x: 1, y: 20 }, east: { x: 78, y: 20 } },
     links: { west: { to: { x: 0, y: 0 }, to_direction: "east" } },
     visits: [{ id: 5, initiator: E.host, status: "open", created_height: 990 },
@@ -105,7 +136,10 @@ function world(me, { inVisit }) {
                  created_height: 950, visit_count: 3, confirmed: true }],
     visits: [coopVisit, duelVisit, oddVisit],
   };
-  return { state, player, segInfo, visits: [coopVisit, duelVisit, oddVisit], visitInfo };
+  const visits = run ? [runVisit] : [coopVisit, duelVisit, oddVisit];
+  state.visits = visits;
+  return { state, player, others, segInfo, visits, visitInfo, refuseRelay,
+           relay: [], runInfo: run ? runInfo : null };
 }
 
 let current = null;   // the world being served
@@ -122,7 +156,7 @@ function rpc(method, params) {
     case "getcurrentstate":
       return { gamestate: { ...w.state, version }, height: 1000, blockhash: "bb", state: "up-to-date" };
     case "getplayerinfo":
-      return { data: params[0] === w.player.name ? w.player : null };
+      return { data: params[0] === w.player.name ? w.player : w.others[params[0]] ?? null };
     case "listsegments": return { data: w.state.segments };
     case "getsegmentinfo":
       return { data: params[0] === 1 && params[1] === 0 ? w.segInfo : null };
@@ -135,6 +169,8 @@ function rpc(method, params) {
   }
   return { data: null };
 }
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const readBody = req => new Promise(r => {
   let s = ""; req.on("data", c => { s += c; }); req.on("end", () => r(s));
@@ -149,9 +185,26 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (path.startsWith("/proxy")) {
-    await readBody(req);
+    // The move proxy and its relay.  Moves are accepted and go nowhere; the
+    // relay is a real one (a list per world), so a run can be played.
+    const q = JSON.parse(await readBody(req) || "{}");
+    const w = current;
+    let out = { ok: true };
+    if (q.action === "relay_send") {
+      if (w.refuseRelay && q.name === w.player.name) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        res.end(w.refuseRelay);
+        return;
+      }
+      w.relay.push({ from: q.name, ...q.msg });
+      out = { ok: true, index: w.relay.length - 1 };
+    } else if (q.action === "relay_recv") {
+      const since = Number(q.since) || 0;
+      for (let i = 0; i < 20 && w.relay.length <= since && current === w; i++) await sleep(50);
+      out = { messages: w.relay.slice(since), next: w.relay.length };
+    }
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, messages: [] }));
+    res.end(JSON.stringify(out));
     return;
   }
   try {
@@ -170,10 +223,70 @@ const browser = await chromium.launch({
   executablePath: process.env.ROG_CHROMIUM || undefined,
 });
 
+/**
+ * The hostile partner's side of a duel: the real CoopRunner in this
+ * process, over the fake relay, walking at the page's player and hitting
+ * them.  The page's player never chooses, so their client waits each round
+ * out and loses, which is the quickest way to the outcome line.
+ */
+async function startDuelBot(w, bot) {
+  if (!globalThis.localStorage) {
+    const m = new Map();
+    globalThis.localStorage = {
+      getItem: k => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); }, key: i => [...m.keys()][i] ?? null,
+      get length() { return m.size; }, clear: () => m.clear(),
+    };
+  }
+  const dist = p => import(join(ROOT, "dist", p));
+  const { DungeonSession } = await dist("game/session.js");
+  const { CoopRunner, ProxyRelayTransport } = await dist("net/coop.js");
+  const v = w.runInfo();
+  const enc = new TextEncoder();
+  const names = [...v.participants].sort((a, b) =>
+    Buffer.compare(Buffer.from(enc.encode(a)), Buffer.from(enc.encode(b))));
+  const setup = p => ({
+    name: p.name,
+    stats: { level: p.level, strength: p.effective_stats.strength,
+             dexterity: p.effective_stats.dexterity, constitution: p.effective_stats.constitution,
+             intelligence: p.effective_stats.intelligence,
+             equipAttack: p.effective_stats.equip_attack, equipDefense: p.effective_stats.equip_defense },
+    hp: p.hp, maxHp: p.max_hp,
+    potions: p.inventory.filter(i => i.slot === "bag" && /health_potion/.test(i.item_id))
+      .map(i => ({ itemId: i.item_id, quantity: i.quantity })),
+    inventory: p.inventory.map(i => ({ rowid: i.rowid, itemId: i.item_id, slot: i.slot }))
+      .sort((x, y) => x.rowid - y.rowid),
+    entryDir: "", joinAt: 0,
+  });
+  const setups = names.map(n => setup(n === w.player.name ? w.player : w.others[n]));
+  const session = DungeonSession.createDuel(w.segInfo.seed, w.segInfo.depth, setups, v.id, [],
+                                            false, v.run_salt);
+  const meIdx = names.indexOf(bot);
+  const runner = new CoopRunner({
+    session, me: meIdx, names,
+    transport: new ProxyRelayTransport(base + "/proxy", v.id, bot),
+    onChange: () => {}, onNote: () => {},
+  });
+  runner.start();
+  (async () => {
+    while (!session.gameOver && current === w) {
+      if (runner.myChoicePending && !runner.inputFull) {
+        const m = session.players[meIdx], f = session.players[1 - meIdx];
+        const dx = f.x - m.x, dy = f.y - m.y;
+        runner.submitLocal(dx === 0 && dy === 0 ? { type: "wait" }
+          : Math.abs(dx) >= Math.abs(dy) ? { type: "move", dx: Math.sign(dx), dy: 0 }
+          : { type: "move", dx: 0, dy: Math.sign(dy) });
+      }
+      await sleep(100);
+    }
+    runner.stop();
+  })();
+  return session;
+}
+
 let failed = false;
 const fail = m => { failed = true; console.log("  ✗ " + m); };
 const ok = m => console.log("  ✓ " + m);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** What a payload did to the page: script effects, elements, attributes. */
 const probe = page => page.evaluate(() => {
@@ -191,6 +304,8 @@ const probe = page => page.evaluate(() => {
     [...document.querySelectorAll("input,button,[title]")]
       .map(e => `${e.value ?? ""} ${e.getAttribute("title") ?? ""}`).join(" ");
   const seen = [...new Set([...text.matchAll(/id=xss-([A-Z]+)/g)].map(m => m[1]))];
+  // Escaped twice shows the player "&lt;" where the name has "<".
+  if (/&(lt|gt|quot|amp|#39);/.test(document.body.innerText)) made.push("text escaped twice");
   return { pwned: globalThis.__pwned ?? null, made: [...new Set(made)], seen };
 });
 
@@ -247,6 +362,46 @@ async function pass(label, me, opts) {
   await take("main page");
   await dialogs("main page");
 
+  if (opts.run) {
+    const rog = () => page.evaluate(() => {
+      const s = globalThis.__rog.state();
+      return { coop: !!s.coop, over: !!s.session?.gameOver, hp: s.session?.hp ?? null,
+               turns: s.coop?.turns ?? null, err: s.coop?.transportError ?? null };
+    });
+    let r = await rog();
+    for (let i = 0; i < 100 && !r.coop; i++) { await sleep(200); r = await rog(); }
+    if (!r.coop) { fail("the run never started in the page"); await context.close(); return; }
+    ok("the page started the run");
+    if (opts.run === "duel") {
+      const botSession = await startDuelBot(current, opts.partner);
+      const t1 = Date.now();
+      while (Date.now() - t1 < 240000 && !(r = await rog()).over) {
+        await take("during the duel");
+        await sleep(1500);
+      }
+      if (!r.over) fail(`the duel did not finish (page hp ${r.hp}, ${r.turns} turns, ` +
+                        `bot sees ${botSession.mergedLog.length} log entries)`);
+      else ok(`the duel was fought to the end (${r.turns} turns; winner: participant ` +
+              `${botSession.duelWinner})`);
+      await sleep(2500);
+      await take("after the duel");
+      await dialogs("after the duel");
+    } else {
+      // Act, so the client has something to send and the relay can refuse it.
+      await page.$eval("#game-canvas", el => el.click()).catch(() => {});
+      for (const k of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "."]) {
+        await page.keyboard.press(k);
+        await sleep(400);
+      }
+      for (let i = 0; i < 40 && !(r = await rog()).err; i++) await sleep(250);
+      if (opts.refuseRelay && !r.err) fail("the relay's refusal never reached the page");
+      await take("during the run");
+      await dialogs("during the run");
+    }
+    if (process.env.ROG_SHOTS)
+      await page.screenshot({ path: `${process.env.ROG_SHOTS}/hostile-run-${opts.run}.png` });
+  }
+
   // Every tab of the game modal.
   await page.$eval("#game-canvas", el => el.click()).catch(() => {});
   await page.keyboard.press("i");
@@ -273,7 +428,7 @@ async function pass(label, me, opts) {
   if (coopTab) {
     await coopTab.evaluate(el => el.click());
     await sleep(300);
-    const duel = await page.$('#game-modal [data-action="coop-join"][data-duel="1"]');
+    const duel = !opts.run && await page.$('#game-modal [data-action="coop-join"][data-duel="1"]');
     if (duel) {
       await duel.evaluate(el => el.click());
       await sleep(500);
@@ -286,7 +441,7 @@ async function pass(label, me, opts) {
 
   // Select whatever is on the overworld map, for the "discovered by" row.
   const box = await (await page.$("#game-canvas"))?.boundingBox();
-  if (box && !opts.inVisit) {
+  if (box && !opts.inVisit && !opts.run) {
     await page.$eval("#mode-overworld", el => el.click()).catch(() => {});
     await sleep(500);
     for (let gx = 1; gx < 16; gx++) for (let gy = 1; gy < 10; gy++) {
@@ -306,8 +461,10 @@ async function pass(label, me, opts) {
 
   if (pwned !== null) fail(`a payload ran script: window.__pwned = ${pwned}`);
   else ok("no payload ran script");
-  if (bad.size) fail(`payloads became markup:\n      ${[...bad].map(([m, w]) => `${m} (first at: ${w})`).join("\n      ")}`);
-  else ok("no payload became an element or an attribute");
+  if (bad.size) fail(`payloads were drawn wrongly:\n      ${[...bad].map(([m, w]) => `${m} (first at: ${w})`).join("\n      ")}`);
+  else ok("no payload became an element or an attribute, and none was escaped twice");
+  const missing = (opts.must ?? []).filter(t => !seen.has(t));
+  if (missing.length) fail(`never drawn: ${missing.join(", ")}`);
   if (seen.size >= opts.expect) ok(`drawn as text: ${[...seen].sort().join(", ")} (tabs: ${tabs.join(", ")})`);
   else fail(`only ${seen.size} payload(s) were drawn at all (${[...seen].join(", ")}); ` +
             `the check proves little`);
@@ -319,6 +476,11 @@ try {
   await pass("an ordinary player in a hostile world", "alice", { inVisit: false, expect: 3 });
   await pass("the same player in a hostile host's open visit", "alice", { inVisit: true, expect: 3 });
   await pass("a player whose own name is the payload", E.self, { inVisit: false, expect: 3 });
+  await pass("a co-op run with a hostile partner, on a relay that refuses with markup", "AAlice",
+             { run: "coop", partner: E.roamer, refuseRelay: E.relay, expect: 2,
+               must: ["ROAMER", "RELAY"] });
+  await pass("a duel lost to a hostile opponent", "alice",
+             { run: "duel", partner: E.host, expect: 1, must: ["HOST"] });
 } catch (e) {
   fail(`the run threw: ${e?.stack ?? e}`);
 } finally {

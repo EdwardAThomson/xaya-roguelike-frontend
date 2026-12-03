@@ -7,6 +7,7 @@
  * Run:  npm run build && node dist/ui/escape_test.js
  */
 import { escapeHtml } from "./modal.js";
+import { isValidPlayerName, MAX_PLAYER_NAME_BYTES } from "../net/validator.js";
 
 const hostile = [
   `<img src=x onerror=alert(1)>`,
@@ -25,4 +26,18 @@ for (const name of hostile) {
 }
 if (escapeHtml("alice (Lv3) @ hub") !== "alice (Lv3) @ hub")
   throw new Error("[escape] plain text was changed");
+
+// The name rule, on the same vectors as the GSP's RegisterNameRule test
+// (tests/moveprocessor_tests.cpp): the two must agree on every one.
+const goodNames = ["a", "alice", "Alice", "bot_7", "m1700000000_3", "ui-abc123", "a.b",
+                   "x".repeat(MAX_PLAYER_NAME_BYTES)];
+const badNames = ["", "x".repeat(MAX_PLAYER_NAME_BYTES + 1), "<img src=x onerror=alert(1)>",
+  "a<b", "a>b", "a&b", 'a"b', "a'b", "a`b", "a b", " alice", "alice ",
+  "a/b", "a\\b", "a=b", "a;b", "a:b", "a,b", "a@b", "a#b", "a%b",
+  "a\tb", "a\nb", "alice\n", "a\0b", "a\x7fb",
+  "al\u0456ce", "alice\u200b", "\u202eecila", "\u00e9", "\ufffd"];
+for (const n of goodNames)
+  if (!isValidPlayerName(n)) throw new Error(`[escape] name ${JSON.stringify(n)} was refused`);
+for (const n of badNames)
+  if (isValidPlayerName(n)) throw new Error(`[escape] name ${JSON.stringify(n)} was accepted`);
 console.log("[escape] ✓ OK");
