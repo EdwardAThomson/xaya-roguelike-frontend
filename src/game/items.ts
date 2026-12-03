@@ -100,6 +100,12 @@ for (const it of ITEMS) {
   itemMap.set(it.id, it);
 }
 
+/** Every item, in table order (the order items.cpp's GetAllItems has).
+    Chest contents walk it in this order (chests.ts), so it is parity. */
+export function allItems(): readonly ItemDef[] {
+  return ITEMS;
+}
+
 export function lookupItem(id: string): ItemDef | undefined {
   return itemMap.get(id);
 }
