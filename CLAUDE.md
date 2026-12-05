@@ -93,8 +93,13 @@ Layers under `src/`:
 
 - `game/` — deterministic game engine (see parity section above) plus
   `overworld.ts` (BFS segment-graph layout) and `input.ts` (keyboard).
-- `render/` — Canvas 2D drawing: procedural sprites (`tiles.ts`, `entities.ts`),
-  camera, fog of war, overworld map renderer. No image assets.
+- `render/` — Canvas 2D drawing (`tiles.ts`, `entities.ts`), camera, fog of
+  war, overworld map renderer. The dungeon view has three skins (`skin.ts`,
+  cycled with V or the View button, kept in localStorage): Tiles (DawnLike
+  sprite sheets in `assets/dawnlike/`, CC-BY-SA 3.0, mapped by monster name
+  and item id in `dawnlike.ts`, 32px), ASCII, and Classic (the original
+  procedural sprites). Presentation only; a monster or item missing from the
+  sprite tables falls back to its glyph.
 - `net/` —
   - `rpc.ts`: typed JSON-RPC 2.0 client for GSP read methods
   - `connection.ts`: connection manager polling the GSP every 2s and pushing

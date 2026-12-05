@@ -19,6 +19,8 @@ import { CoopRunner, ProxyRelayTransport } from "./net/coop.js";
 import { PlayerStats } from "./game/combat.js";
 import { Camera } from "./render/camera.js";
 import { TILE_SIZE, drawTile, initSprites } from "./render/tiles.js";
+import { cycleSkin, skin, skinLabel } from "./render/skin.js";
+import { setSpriteLoadCallback } from "./render/dawnlike.js";
 import { drawMonsters, drawGroundItems, drawPlayer, drawPartner } from "./render/entities.js";
 import { InputHandler, Direction, isEditableTarget } from "./game/input.js";
 import { FovMap } from "./render/fov.js";
@@ -3553,6 +3555,26 @@ function resize(): void {
 window.addEventListener("resize", resize);
 resize();
 
+// --- Skins (render/skin.ts) ---
+
+const skinBtn = document.getElementById("skin-btn") as HTMLButtonElement | null;
+function showSkin(): void {
+  if (skinBtn) skinBtn.textContent = `View: ${skinLabel()}`;
+}
+/** Switch the look (Tiles / ASCII / Classic). Presentation only. */
+function switchSkin(): void {
+  cycleSkin();
+  showSkin();
+  resize();   // the tile size may have changed: refit and recentre
+}
+skinBtn?.addEventListener("click", () => { switchSkin(); skinBtn.blur(); });
+showSkin();
+// Redraw as sprite sheets arrive, and tick the two-frame idle animation.
+setSpriteLoadCallback(() => render());
+setInterval(() => {
+  if (mode === "dungeon" && skin() === "tiles" && session && fov) renderDungeon();
+}, 500);
+
 // --- Render ---
 
 function render(): void {
@@ -3659,7 +3681,7 @@ function renderDungeon(): void {
       const alpha = fov.getAlpha(x, y);
       if (alpha <= 0) continue;
       const [px, py] = camera.toScreen(x, y);
-      drawTile(ctx, dungeon.getTile(x, y), px, py, alpha);
+      drawTile(ctx, dungeon, x, y, px, py, alpha);
     }
   }
 
@@ -3937,6 +3959,11 @@ document.addEventListener("keydown", (e) => {
     } else {
       setHelpOpen(!helpOpen);
     }
+    return;
+  }
+  // "V" cycles the view skin. Not bound to movement.
+  if (e.key.toLowerCase() === "v") {
+    switchSkin();
     return;
   }
   if (e.key.toLowerCase() === "i" && connState?.player) {
@@ -4888,6 +4915,7 @@ function renderHelpBody(): string {
           <div class="help-row"><span class="help-keys"><span class="help-key-text">In inventory</span></span><span>Click Equip / Unequip, Drink, or Drop on an item</span></div>
           <div class="help-row"><span class="help-keys"><span class="help-key-text">Gate / Travel / Discover</span></span><span>Buttons move you between segments</span></div>
           <div class="help-row"><span class="help-keys"><kbd>M</kbd></span><span>Toggle the world map</span></div>
+          <div class="help-row"><span class="help-keys"><kbd>V</kbd></span><span>Change the look: Tiles, ASCII or Classic</span></div>
           <div class="help-row"><span class="help-keys"><kbd>?</kbd><kbd>H</kbd></span><span>Open this help</span></div>
         </div>
         <div class="help-section">

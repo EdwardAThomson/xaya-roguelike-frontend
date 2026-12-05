@@ -54,9 +54,8 @@ export class GameRenderer {
     // Draw tiles.
     for (let y = camera.y; y < camera.y + camera.viewH && y < HEIGHT; y++) {
       for (let x = camera.x; x < camera.x + camera.viewW && x < WIDTH; x++) {
-        const tile = dungeon.getTile(x, y);
         const [px, py] = camera.toScreen(x, y);
-        drawTile(ctx, tile, px, py);
+        drawTile(ctx, dungeon, x, y, px, py);
       }
     }
 
