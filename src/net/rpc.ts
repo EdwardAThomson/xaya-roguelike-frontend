@@ -80,7 +80,10 @@ export interface PlayerInfo {
     { visit_id: number; segment: SegmentRef; entry_direction: string;
       /** The run salt the engine must seed this visit with (ENGINE_BATCH
           item 19).  Absent from an older GSP. */
-      run_salt?: string } | null;
+      run_salt?: string;
+      /** What this player's treasure chests derive from (backend
+          SPEC_chests.md).  Absent when the run has none. */
+      chest_anchor?: string } | null;
 }
 
 export interface SegmentSummary {
@@ -210,6 +213,13 @@ export interface VisitInfo {
    */
   entry_directions: Record<string, string>;
   /**
+   * Each participant's chest anchor (backend SPEC_chests.md section 2), by
+   * name, for those who have one.  Absent from an older GSP.
+   */
+  chest_anchors?: Record<string, string>;
+  /** Chests banked at settlement, by name.  Present once settled. */
+  chests?: Record<string, Array<{ i: number; x: number; y: number; item: string }>>;
+  /**
    * Settlement confirms on file: participant name -> the hash of the
    * first `n` merged-log actions and the block height it was recorded at
    * (a checkpoint, or the whole log at the end).
@@ -234,6 +244,12 @@ export interface FullState {
    * Optional because a GSP older than the handshake does not send it.
    */
   version?: { rules: number; banking: number };
+  /**
+   * Per-network feature switches (backend SPEC_chests.md section 7).
+   * Absent from an older GSP.
+   */
+  features?: { chests: boolean; chests_height: number | null;
+               vrf_loot: boolean; sealed_trade: boolean };
   players: Array<{
     name: string;
     level: number;

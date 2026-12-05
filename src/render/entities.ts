@@ -125,3 +125,43 @@ export function drawPartner(ctx: CanvasRenderingContext2D, camera: Camera,
                             hostile: boolean = false): void {
   drawPlayer(ctx, camera, x, y, hostile ? "#d9534f" : "#3cb8b0", false);
 }
+
+/**
+ * Treasure chests (backend docs/SPEC_chests.md).  `own` chests are this
+ * player's to open; another participant's are drawn faded.  An opened
+ * chest (its owner has stood on it) is drawn with its lid up.
+ */
+export function drawChests(ctx: CanvasRenderingContext2D, camera: Camera,
+                           chests: Array<{ x: number; y: number; own: boolean;
+                                           opened: boolean }>): void {
+  for (const c of chests) {
+    if (!camera.isVisible(c.x, c.y)) continue;
+    const [px, py] = camera.toScreen(c.x, c.y);
+    const s = TILE_SIZE;
+    ctx.save();
+    ctx.globalAlpha = c.own ? 1.0 : 0.45;
+    const bx = px + s * 0.18, bw = s * 0.64;
+    const by = py + s * 0.42, bh = s * 0.4;
+    // Body.
+    ctx.fillStyle = "#7a4a1e";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#3b220c";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    // Lid: closed sits on the body, opened tips back above it.
+    ctx.fillStyle = "#95602a";
+    if (c.opened) {
+      ctx.fillRect(bx, by - s * 0.26, bw, s * 0.12);
+      ctx.fillStyle = "#1a1208";
+      ctx.fillRect(bx + 2, by, bw - 4, s * 0.08);
+    } else {
+      ctx.fillRect(bx, by - s * 0.14, bw, s * 0.16);
+    }
+    // Gold band and lock.
+    ctx.fillStyle = "#e0b43a";
+    ctx.fillRect(bx, by + bh * 0.35, bw, Math.max(1, s * 0.05));
+    if (!c.opened)
+      ctx.fillRect(px + s / 2 - s * 0.05, by - s * 0.02, s * 0.1, s * 0.12);
+    ctx.restore();
+  }
+}

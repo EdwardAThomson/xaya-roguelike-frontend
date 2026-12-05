@@ -19,7 +19,9 @@ import { CoopRunner, ProxyRelayTransport } from "./net/coop.js";
 import { PlayerStats } from "./game/combat.js";
 import { Camera } from "./render/camera.js";
 import { TILE_SIZE, drawTile, initSprites } from "./render/tiles.js";
-import { drawMonsters, drawGroundItems, drawPlayer, drawPartner } from "./render/entities.js";
+import { drawMonsters, drawGroundItems, drawPlayer, drawPartner, drawChests } from "./render/entities.js";
+import { runChests, RunChest } from "./game/chests.js";
+import { sha256Hex } from "./game/hash.js";
 import { InputHandler, Direction, isEditableTarget } from "./game/input.js";
 import { FovMap } from "./render/fov.js";
 import { Connection, ConnectionState } from "./net/connection.js";
@@ -138,6 +140,45 @@ initSprites();
 // shown: a real dungeon session when channelSession=true, or the hub
 // session when the player is at segment 0 out-of-channel.
 let session: DungeonSession | null = null;
+/**
+ * Treasure chests of each live run (backend docs/SPEC_chests.md), keyed by
+ * the session they belong to so a rebuilt or replaced session can never
+ * show another run's chests.  Display and projection only: the GSP decides
+ * the payout from its own replay.
+ */
+const sessionChests = new WeakMap<DungeonSession, RunChest[]>();
+/** "visit:owner:index" of chests already announced as opened. */
+const announcedChests = new Set<string>();
+
+function chestsOf(s: DungeonSession | null): RunChest[] {
+  return s ? sessionChests.get(s) ?? [] : [];
+}
+
+/** Index of this client's participant in the current session. */
+function myIndex(): number {
+  return coop ? coop.me : 0;
+}
+
+/** This player's chests that the run shows them standing on. */
+function myOpenedChests(): RunChest[] {
+  if (!session) return [];
+  const s = session;
+  const i = myIndex();
+  return chestsOf(s).filter(c => c.owner === i && s.hasVisited(i, c.x, c.y));
+}
+
+/** Announces each of this player's chests once, as it opens. */
+function noticeOpenedChests(): void {
+  if (!session) return;
+  for (const c of myOpenedChests()) {
+    const key = `${channelVisitId ?? "local"}:${c.owner}:${c.index}:${c.x},${c.y}`;
+    if (announcedChests.has(key)) continue;
+    announcedChests.add(key);
+    session.addMessage(
+      `You open a chest: ${itemName(c.itemId)}. It is yours if you make it out through a gate.`,
+      "pickup");
+  }
+}
 let fov: FovMap | null = null;
 let seedCounter = 0;
 let channelSession = false;  // true when session is a real dungeon channel
@@ -326,8 +367,12 @@ const CLIENT_RULES_VERSION = 4;
  *  becomes a duplicate.
  *  5: rewards scale with the party (backend ENGINE_BATCH group D): a
  *  co-op run's population, and so its pools, grows by half the solo count
- *  per extra participant, and every visit is freshly populated. */
-const CLIENT_BANKING_VERSION = 5;
+ *  per extra participant, and every visit is freshly populated.
+ *  6: public treasure chests (backend SPEC_chests.md): a survived
+ *  settlement also banks the item of every one of your chests the replay
+ *  shows you standing on.  This client draws them and lists the opened
+ *  ones with the run's pending loot. */
+const CLIENT_BANKING_VERSION = 6;
 
 /**
  * Null while the versions agree (or the GSP is too old to say), otherwise
@@ -1228,6 +1273,10 @@ function newStandaloneDungeon(): void {
   const seed = "dungeon_" + seedCounter++;
   session = new DungeonSession(seed, 1, stats, 100, 100,
     [{ itemId: "health_potion", quantity: 3 }]);
+  // Standalone play has no chain to fix an anchor, so a local one shows
+  // what chests look like; nothing is banked here anyway.
+  sessionChests.set(session, runChests(session.dungeon, 1,
+    [sha256Hex(seed + ":standalone-chests")], [""]));
   fov = new FovMap();
   fov.update(me().x, me().y, session.dungeon);
   camera.centerOn(me().x, me().y);
@@ -1296,6 +1345,10 @@ function startChannelDungeon(
   session = new DungeonSession(
     segmentSeed, depth, stats, p.hp, p.max_hp, potions,
     constraints, entryDirection, entryInventory, runSalt);
+  // This run's chests (backend SPEC_chests.md): from the anchor the GSP
+  // fixed when the run began.  None when the network has them switched off.
+  sessionChests.set(session, runChests(session.dungeon, depth,
+    [p.active_visit?.chest_anchor ?? ""], [entryDirection]));
   fov = new FovMap();
   currentFogKey = "seg:" + segmentSeed;
   fov.explored = persistentExplored("seg:" + segmentSeed);
@@ -1519,6 +1572,10 @@ async function startCoopRun(v: VisitInfo): Promise<void> {
     ? DungeonSession.createDuel(segInfo.seed, segInfo.depth, setups, v.id, constraints, isFog,
                                 runSalt)
     : DungeonSession.createMulti(segInfo.seed, segInfo.depth, setups, constraints, runSalt);
+  // Every participant's chests (backend SPEC_chests.md); a duel has none.
+  if (!isDuel)
+    sessionChests.set(s, runChests(s.dungeon, segInfo.depth,
+      names.map(n => v.chest_anchors?.[n] ?? ""), setups.map(su => su.entryDir ?? "")));
   session = s;
   channelSession = true;
   channelSegment = v.segment;
@@ -1765,6 +1822,7 @@ function continueAlone(): void {
         coopSetup.runSalt);
   for (let i = 0; i < coopSetup.names.length; i++)
     if (i !== coopSetup.me) s.markAbsent(i);
+  sessionChests.set(s, chestsOf(session));
   session = s;
   coopSolo = { visitId: channelVisitId, names: coopSetup.names, me: coopSetup.me, from: cp.n };
   const m = me();
@@ -3663,6 +3721,15 @@ function renderDungeon(): void {
     }
   }
 
+  noticeOpenedChests();
+  {
+    const s = session;
+    const mine = myIndex();
+    drawChests(ctx, camera, chestsOf(s)
+      .filter(c => fov!.isExplored(c.x, c.y))
+      .map(c => ({ x: c.x, y: c.y, own: c.owner === mine,
+                   opened: s.hasVisited(c.owner, c.x, c.y) })));
+  }
   drawGroundItems(ctx, camera,
     session.groundItems.filter(gi => fov!.isVisible(gi.x, gi.y)));
   drawMonsters(ctx, camera,
@@ -4338,11 +4405,18 @@ function renderInventoryTabBody(): string {
 
   // Pending finds collected during the current run (settle on a winning exit).
   let pendingHtml = "";
-  if (channelSession && session && me().collected.length > 0) {
+  const openedChests = channelSession ? myOpenedChests() : [];
+  if (channelSession && session
+      && (me().collected.length > 0 || openedChests.length > 0)) {
     const rows = me().collected.filter(c => c.quantity > 0).map(c =>
       `<div class="inv-row inv-pending">
         <span class="inv-item-icon">${itemIcon(c.itemId)}</span>
         <span class="inv-item-name" style="color:${itemColor(c.itemId)}">${itemName(c.itemId)}${c.quantity > 1 ? ` x${c.quantity}` : ""}</span>
+        <span class="inv-stat">${itemStatLine(c.itemId)}</span></div>`).join("")
+      + openedChests.map(c =>
+      `<div class="inv-row inv-pending">
+        <span class="inv-item-icon">${itemIcon(c.itemId)}</span>
+        <span class="inv-item-name" style="color:${itemColor(c.itemId)}">${itemName(c.itemId)} (chest)</span>
         <span class="inv-stat">${itemStatLine(c.itemId)}</span></div>`).join("");
     pendingHtml = `<div class="inv-pending-box">
       <div class="inv-pending-title">Collected this run (not saved until you exit through a gate)</div>
@@ -4365,6 +4439,13 @@ function renderInventoryTabBody(): string {
     for (const c of me().collected) {
       if (c.quantity <= 0) continue;
       if (!seen.has(c.itemId)) { projectedNewRows++; seen.add(c.itemId); }
+    }
+    // Opened chests settle through the same loot path.  Gear takes a row
+    // per piece; a stackable merges into a bag stack like any find.
+    for (const c of myOpenedChests()) {
+      if (lookupItem(c.itemId)?.stackable) {
+        if (!seen.has(c.itemId)) { projectedNewRows++; seen.add(c.itemId); }
+      } else projectedNewRows++;
     }
   }
   const bagFull = bagCount >= MAX_INVENTORY;
@@ -5608,11 +5689,20 @@ function updateDungeonInventory(): void {
   lines.push(`<div style="margin-top:6px;color:#888;font-size:11px">Bag: ${bagCount} / ${MAX_INVENTORY} (press I to manage)</div>`);
 
   const pending = session ? me().collected.filter(l => l.quantity > 0) : [];
-  if (pending.length > 0) {
+  const chestsOpened = session && channelSession ? myOpenedChests() : [];
+  if (pending.length > 0 || chestsOpened.length > 0) {
     lines.push('<div style="margin-top:6px;color:#c9b24a;font-size:11px">Collected this run (pending):</div>');
     for (const l of pending) {
       lines.push(`<div class="inventory-item" style="opacity:0.85"><span>${itemIcon(l.itemId)} ${itemName(l.itemId)}${l.quantity > 1 ? ` x${l.quantity}` : ""}</span></div>`);
     }
+    for (const c of chestsOpened) {
+      lines.push(`<div class="inventory-item" style="opacity:0.85"><span>${itemIcon(c.itemId)} ${itemName(c.itemId)} (chest)</span></div>`);
+    }
+  }
+  if (session && channelSession) {
+    const mine = chestsOf(session).filter(c => c.owner === myIndex());
+    if (mine.length > 0)
+      lines.push(`<div style="margin-top:4px;color:#888;font-size:11px">Chests opened: ${chestsOpened.length} / ${mine.length}</div>`);
   }
 
   el.innerHTML = lines.join("");
@@ -5665,6 +5755,13 @@ if (typeof location !== "undefined"
           .map(m => ({ x: m.x, y: m.y, hp: m.hp, attack: m.attack })),
         groundItems: session.groundItems
           .map(g => ({ x: g.x, y: g.y, item: g.itemId })),
+        // Treasure chests (backend SPEC_chests.md): every participant's,
+        // with whether the owner has stood on it.
+        chests: chestsOf(session).map(c => ({
+          owner: c.owner, index: c.index, x: c.x, y: c.y, item: c.itemId,
+          opened: session!.hasVisited(c.owner, c.x, c.y),
+        })),
+        me: myIndex(),
       } : null,
       segments: connState?.segments
         ? Array.from(connState.segments.values()).map(s => ({

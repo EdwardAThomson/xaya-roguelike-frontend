@@ -267,6 +267,13 @@ export interface PlayerState {
    * died later (pvp spec §5).
    */
   deathSeq: number;
+  /**
+   * Every tile this participant has stood on while active, row-major
+   * (backend SPEC_chests.md section 5): a chest is opened by standing on
+   * it.  Solo and co-op only.  Reads positions, draws nothing.  Mirrors
+   * PlayerState.visited; null until first marked.
+   */
+  visited: Uint8Array | null;
 }
 
 /** maxHp = BASE_HP + effectiveConstitution*HP_PER_CON (must match items.cpp). */
@@ -292,7 +299,34 @@ function newPlayerState(name: string): PlayerState {
     pending: false, joinAt: 0, entryDir: "", anchorX: 0, anchorY: 0, exitGate: "",
     name,
     pvpDamage: 0, deathSeq: 0,
+    visited: null,
   };
+}
+
+/**
+ * The tile a participant who walks in through `entryDir` is anchored at
+ * before any ring scan or duel spacing moves them: one tile inside that
+ * gate, or the first room's centre for "" (or a direction the map has no
+ * gate for).  A function of the map alone, so a late joiner's chests are
+ * known before they walk in.  Mirrors EntryPoint in dungeongame.cpp.
+ */
+export function entryPoint(dungeon: Dungeon, entryDir: string): [number, number] {
+  if (entryDir) {
+    const gate = dungeon.gates.find(g => g.direction === entryDir);
+    if (gate) {
+      let cx = gate.x, cy = gate.y;
+      if (entryDir === "north") cy += 1;
+      else if (entryDir === "south") cy -= 1;
+      else if (entryDir === "east") cx -= 1;
+      else if (entryDir === "west") cx += 1;
+      return [cx, cy];
+    }
+  }
+  if (dungeon.rooms.length > 0) {
+    const r = dungeon.rooms[0];
+    return [r.x + Math.floor(r.width / 2), r.y + Math.floor(r.height / 2)];
+  }
+  return [Math.floor(WIDTH / 2), Math.floor(HEIGHT / 2)];
 }
 
 export class DungeonSession {
@@ -613,6 +647,10 @@ export class DungeonSession {
       for (const pot of setups[i].potions ?? [])
         if (pot.quantity > 0) this.players[i].loot.push({ ...pot });
 
+    // Where everyone walked in counts as stood on (chests; solo and co-op
+    // only, markVisited ignores a duel).
+    this.markAllVisited();
+
     this.addMessage("You enter the dungeon. Depth " + depth + ".", "info");
   }
 
@@ -641,32 +679,9 @@ export class DungeonSession {
       return false;
     };
 
-    // Gate entry: the tile one step inward from that gate.
-    let cx = 0, cy = 0;
-    let fromGate = false;
-    if (entryDir) {
-      const gate = this.dungeon.gates.find(g => g.direction === entryDir);
-      if (gate) {
-        cx = gate.x;
-        cy = gate.y;
-        if (entryDir === "north") cy += 1;
-        else if (entryDir === "south") cy -= 1;
-        else if (entryDir === "east") cx -= 1;
-        else if (entryDir === "west") cx += 1;
-        fromGate = true;
-      }
-    }
-
-    if (!fromGate) {
-      if (this.dungeon.rooms.length > 0) {
-        const r = this.dungeon.rooms[0];
-        cx = r.x + Math.floor(r.width / 2);
-        cy = r.y + Math.floor(r.height / 2);
-      } else {
-        cx = Math.floor(WIDTH / 2);
-        cy = Math.floor(HEIGHT / 2);
-      }
-    }
+    // Gate entry: the tile one step inward from that gate; otherwise the
+    // first room's centre (entryPoint).
+    const [cx, cy] = entryPoint(this.dungeon, entryDir);
 
     this.players[i].anchorX = cx;
     this.players[i].anchorY = cy;
@@ -921,6 +936,33 @@ export class DungeonSession {
     return this.players.length > 1 ? this.players[i].name : "You";
   }
 
+  /** Records participant i's current tile in their visited set.  Mirrors
+      DungeonGame::MarkVisited. */
+  private markVisited(i: number): void {
+    if (this.mode !== "coop") return;
+    const p = this.players[i];
+    if (p.x < 0 || p.x >= WIDTH || p.y < 0 || p.y >= HEIGHT) return;
+    if (p.visited === null) p.visited = new Uint8Array(WIDTH * HEIGHT);
+    p.visited[p.y * WIDTH + p.x] = 1;
+  }
+
+  private markAllVisited(): void {
+    for (let i = 0; i < this.players.length; i++)
+      if (this.isActive(i)) this.markVisited(i);
+  }
+
+  /**
+   * Whether participant i has stood on (x, y) at any point while active
+   * (chests).  Solo and co-op only; always false in a duel.  Mirrors
+   * DungeonGame::HasVisited.
+   */
+  hasVisited(i: number, x: number, y: number): boolean {
+    if (i < 0 || i >= this.players.length) return false;
+    const v = this.players[i].visited;
+    if (v === null || x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return false;
+    return v[y * WIDTH + x] !== 0;
+  }
+
   private isActive(i: number): boolean {
     const p = this.players[i];
     return !p.dead && !p.exited && !p.absent && !p.pending;
@@ -948,6 +990,7 @@ export class DungeonSession {
       // the next time the cycle passes their index.
       p.pending = false;
       this.placePlayer(i, p.entryDir, true);
+      this.markVisited(i);
       this.spawnReinforcements();
       this.addMessage(`${p.name || "A partner"} walks in.`, "info");
     }
@@ -1131,6 +1174,8 @@ export class DungeonSession {
       // an inapplicable action fails the replay exactly as before.
       if (isCommit || isReveal) return false;
       if (!this.applyActionEffects(actor, action)) return false;
+      // The mover's new tile, and an ally's after a swap.
+      this.markAllVisited();
 
       this.actionLog.push(action);
       this.mergedLog.push({ actor, action });
@@ -1398,6 +1443,8 @@ export class DungeonSession {
           }
           p.x = nx;
           p.y = ny;
+          // Every tile crossed counts as stood on (chests).
+          this.markVisited(actor);
           if (this.itemAt(nx, ny) !== null || this.travelInterrupted(actor))
             break;
         }
