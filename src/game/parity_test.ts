@@ -1639,11 +1639,11 @@ export function runFogConcessionChecks(): boolean {
 
 const CHEST_PINS: Record<string, string> = {
   "LOOT": "PARITY-CHEST-LOOT d1=short_sword,staff,scale_mail,iron_helmet,reinforced_boots,mace d2=amulet_of_health,mace,chainmail,long_sword,amulet_of_health,iron_sword d3=wooden_shield,iron_sword,tower_shield,ring_of_protection,iron_shield,greater_health_potion d4=scale_mail,leather_cap,iron_helmet,greater_health_potion,mace,plate_armor d5=mace,iron_helmet,studded_leather,tower_shield,bone_necklace,plate_armor d6=scale_mail,wooden_shield,tower_shield,scale_mail,iron_boots,battle_axe",
-  "centre": "PARITY-CHEST-LAYOUT centre a0=2:[35,14,bone_necklace][38,17,bone_necklace] a1=1:[50,16,scale_mail] a2=2:[27,34,ring_of_protection][24,10,iron_shield] a3=1:[54,7,iron_helmet]",
-  "north": "PARITY-CHEST-LAYOUT north a0=2:[32,17,bone_necklace][27,29,bone_necklace] a1=1:[65,23,scale_mail] a2=2:[13,35,ring_of_protection][25,14,iron_shield] a3=1:[14,10,iron_helmet]",
-  "south": "PARITY-CHEST-LAYOUT south a0=2:[63,14,bone_necklace][19,19,bone_necklace] a1=1:[41,17,scale_mail] a2=2:[60,34,ring_of_protection][28,11,iron_shield] a3=1:[42,8,iron_helmet]",
-  "east": "PARITY-CHEST-LAYOUT east a0=2:[21,15,bone_necklace][54,21,bone_necklace] a1=1:[65,17,scale_mail] a2=2:[11,35,ring_of_protection][56,11,iron_shield] a3=1:[46,8,iron_helmet]",
-  "west": "PARITY-CHEST-LAYOUT west a0=2:[27,15,bone_necklace][65,21,bone_necklace] a1=1:[69,17,scale_mail] a2=2:[61,34,ring_of_protection][56,11,iron_shield] a3=1:[51,8,iron_helmet]",
+  "centre": "PARITY-CHEST-LAYOUT centre a0=2:[55,11,bone_necklace][18,16,bone_necklace] a1=1:[8,15,scale_mail] a2=2:[12,34,ring_of_protection][51,8,iron_shield] a3=1:[27,7,iron_helmet]",
+  "north": "PARITY-CHEST-LAYOUT north a0=2:[46,16,bone_necklace][25,31,bone_necklace] a1=1:[21,19,scale_mail] a2=2:[66,35,ring_of_protection][11,12,iron_shield] a3=1:[26,8,iron_helmet]",
+  "south": "PARITY-CHEST-LAYOUT south a0=2:[26,13,bone_necklace][20,18,bone_necklace] a1=1:[48,16,scale_mail] a2=2:[60,35,ring_of_protection][51,9,iron_shield] a3=1:[44,7,iron_helmet]",
+  "east": "PARITY-CHEST-LAYOUT east a0=2:[9,14,bone_necklace][51,18,bone_necklace] a1=1:[21,17,scale_mail] a2=2:[64,35,ring_of_protection][55,9,iron_shield] a3=1:[46,7,iron_helmet]",
+  "west": "PARITY-CHEST-LAYOUT west a0=2:[8,14,bone_necklace][49,18,bone_necklace] a1=1:[20,17,scale_mail] a2=2:[64,35,ring_of_protection][54,9,iron_shield] a3=1:[46,7,iron_helmet]",
   "VIS": "PARITY-CHEST-VISITED count=22 at=14,17 turns=9 hash=2ae12321a36d7564ff399aef24d0b2caa368da00f31c8cf23b4ba1a7803cf930"
 };
 

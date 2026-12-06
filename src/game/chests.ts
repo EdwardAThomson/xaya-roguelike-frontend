@@ -92,12 +92,24 @@ export function chestLayout(dungeon: Dungeon, anchor: string,
       }
   }
 
+  // Far enough Floor tiles inside a room, row-major (a chest belongs in a
+  // room, not a corridor). Only a map with none falls back to every far
+  // enough Floor tile.
+  const inRoom = new Uint8Array(WIDTH * HEIGHT);
+  for (const room of dungeon.rooms)
+    for (let y = room.y; y < room.y + room.height; y++)
+      for (let x = room.x; x < room.x + room.width; x++)
+        if (x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) inRoom[y * WIDTH + x] = 1;
   const candidates: [number, number][] = [];
-  for (let y = 0; y < HEIGHT; y++)
-    for (let x = 0; x < WIDTH; x++)
-      if (dungeon.getTile(x, y) === Tile.Floor
-          && dist[y * WIDTH + x] >= CHEST_MIN_DIST)
-        candidates.push([x, y]);
+  for (const roomsOnly of [true, false]) {
+    for (let y = 0; y < HEIGHT; y++)
+      for (let x = 0; x < WIDTH; x++)
+        if (dungeon.getTile(x, y) === Tile.Floor
+            && dist[y * WIDTH + x] >= CHEST_MIN_DIST
+            && (!roomsOnly || inRoom[y * WIDTH + x]))
+          candidates.push([x, y]);
+    if (candidates.length) break;
+  }
 
   const countHex = sha256Hex("rog-chest-count-v1\n" + anchor);
   const byte31 = parseInt(countHex.slice(62, 64), 16);
