@@ -21,7 +21,8 @@
     "duel:bot": "node tests/e2e/duel_bot.mjs",
     "duel:bots": "node tests/e2e/duel_bots.mjs",
     "psi:worker": "node tests/e2e/psi_worker.mjs",
-    "e2e:hostile": "node tests/e2e/hostile_names.mjs"
+    "e2e:hostile": "node tests/e2e/hostile_names.mjs",
+    "e2e:chests": "node tests/e2e/chests.mjs"
   },
   "repository": {
     "type": "git",

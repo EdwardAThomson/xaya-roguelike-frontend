@@ -19,6 +19,10 @@ import {
   canonicalActionLine, computeClaims, parseCanonicalLog, settleLogHash,
   splitPool, encodeCompactLog, decodeCompactLog, DUEL_XP_BASE,
 } from "./settle.js";
+import { chestLayout, chestLootMap, hexU32, lemireReduce, CHEST_MAX }
+  from "./chests.js";
+import { entryPoint } from "./session.js";
+import { lookupItem } from "./items.js";
 
 /**
  * Canonical signature: depth, entry-gate spawn, gates (sorted by direction),
@@ -1627,6 +1631,103 @@ export function runFogConcessionChecks(): boolean {
   return ok;
 }
 
+/* ============================================================
+ * Treasure chest vectors (backend docs/SPEC_chests.md section 10).  The
+ * C++ twin is tests/chest_parity_tests.cpp; every PARITY-CHEST line must
+ * match its printed line byte for byte.
+ * ============================================================ */
+
+const CHEST_PINS: Record<string, string> = {
+  "LOOT": "PARITY-CHEST-LOOT d1=short_sword,staff,scale_mail,iron_helmet,reinforced_boots,mace d2=amulet_of_health,mace,chainmail,long_sword,amulet_of_health,iron_sword d3=wooden_shield,iron_sword,tower_shield,ring_of_protection,iron_shield,greater_health_potion d4=scale_mail,leather_cap,iron_helmet,greater_health_potion,mace,plate_armor d5=mace,iron_helmet,studded_leather,tower_shield,bone_necklace,plate_armor d6=scale_mail,wooden_shield,tower_shield,scale_mail,iron_boots,battle_axe",
+  "centre": "PARITY-CHEST-LAYOUT centre a0=2:[55,11,bone_necklace][18,16,bone_necklace] a1=1:[8,15,scale_mail] a2=2:[12,34,ring_of_protection][51,8,iron_shield] a3=1:[27,7,iron_helmet]",
+  "north": "PARITY-CHEST-LAYOUT north a0=2:[46,16,bone_necklace][25,31,bone_necklace] a1=1:[21,19,scale_mail] a2=2:[66,35,ring_of_protection][11,12,iron_shield] a3=1:[26,8,iron_helmet]",
+  "south": "PARITY-CHEST-LAYOUT south a0=2:[26,13,bone_necklace][20,18,bone_necklace] a1=1:[48,16,scale_mail] a2=2:[60,35,ring_of_protection][51,9,iron_shield] a3=1:[44,7,iron_helmet]",
+  "east": "PARITY-CHEST-LAYOUT east a0=2:[9,14,bone_necklace][51,18,bone_necklace] a1=1:[21,17,scale_mail] a2=2:[64,35,ring_of_protection][55,9,iron_shield] a3=1:[46,7,iron_helmet]",
+  "west": "PARITY-CHEST-LAYOUT west a0=2:[8,14,bone_necklace][49,18,bone_necklace] a1=1:[20,17,scale_mail] a2=2:[64,35,ring_of_protection][54,9,iron_shield] a3=1:[46,7,iron_helmet]",
+  "VIS": "PARITY-CHEST-VISITED count=22 at=14,17 turns=9 hash=2ae12321a36d7564ff399aef24d0b2caa368da00f31c8cf23b4ba1a7803cf930"
+};
+
+function chestParityAnchor(n: number): string {
+  return sha256Hex(`chest-parity-anchor-${n}`);
+}
+
+export function runChestVectors(): boolean {
+  let ok = true;
+
+  if (lemireReduce(0, 7) !== 0 || lemireReduce(0xffffffff, 7) !== 6
+      || lemireReduce(0x80000000, 10) !== 5 || hexU32("0000000aff") !== 10
+      || hexU32("ffffffff") !== 0xffffffff) {
+    console.log("[chests] ✗ FAIL Lemire / hexU32");
+    ok = false;
+  }
+
+  // LootMap.
+  let loot = "PARITY-CHEST-LOOT";
+  for (let depth = 1; depth <= 6; depth++) {
+    const ids: string[] = [];
+    for (let k = 0; k < 6; k++)
+      ids.push(chestLootMap(sha256Hex(`chest-parity-loot-${depth}-${k}`), depth));
+    loot += ` d${depth}=${ids.join(",")}`;
+  }
+  console.log(loot);
+  if (loot !== CHEST_PINS.LOOT) ok = false;
+
+  // Layout, for a centre entry and each gate.
+  const map = Dungeon.generate("parity-equip", 3);
+  for (const dir of ["", "north", "south", "east", "west"]) {
+    let line = `PARITY-CHEST-LAYOUT ${dir === "" ? "centre" : dir}`;
+    for (let n = 0; n < 4; n++) {
+      const chests = chestLayout(map, chestParityAnchor(n), dir, 3);
+      line += ` a${n}=${chests.length}:`;
+      for (const c of chests) line += `[${c.x},${c.y},${c.itemId}]`;
+    }
+    console.log(line);
+    if (line !== CHEST_PINS[dir === "" ? "centre" : dir]) ok = false;
+  }
+
+  // Properties over many maps (LayoutProperties).
+  for (let n = 0; n < 40 && ok; n++) {
+    const m = Dungeon.generate(`chest-layout-${n}`, 2);
+    for (const dir of ["", "north", "south", "east", "west"]) {
+      const chests = chestLayout(m, chestParityAnchor(n), dir, 2);
+      const seen = new Set<string>();
+      if (chests.length > CHEST_MAX) ok = false;
+      for (const c of chests) {
+        if (m.getTile(c.x, c.y) !== Tile.Floor || seen.has(`${c.x},${c.y}`)
+            || lookupItem(c.itemId) === undefined) ok = false;
+        seen.add(`${c.x},${c.y}`);
+      }
+      const [ax, ay] = entryPoint(m, dir);
+      if (chests.some(c => c.x === ax && c.y === ay)) ok = false;
+    }
+  }
+
+  // The visited record of a scripted solo run (VisitedRun).
+  const t = (dx: number, dy: number): GameAction => ({ type: "travel", dx, dy });
+  const mv = (dx: number, dy: number): GameAction => ({ type: "move", dx, dy });
+  const s = new DungeonSession("parity-equip", 3, TRAVEL_FIXTURE_STATS, 80, 100,
+                               [], [], "south");
+  for (const a of [mv(-1, -1), t(0, -1), t(0, -1), mv(1, 0), mv(0, -1),
+                   t(0, 1), mv(0, -1), mv(0, -1), mv(-1, -1), t(0, -1),
+                   t(1, -1), mv(0, 1)])
+    s.processAction(a);
+  let bitmap = "";
+  let count = 0;
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      const v = s.hasVisited(0, x, y);
+      bitmap += v ? "1" : "0";
+      if (v) count++;
+    }
+  const visited = `PARITY-CHEST-VISITED count=${count} at=${s.playerX},${s.playerY}`
+    + ` turns=${s.turnCount} hash=${sha256Hex(bitmap)}`;
+  console.log(visited);
+  if (visited !== CHEST_PINS.VIS) ok = false;
+
+  console.log(`[chests] ${ok ? "✓ OK" : "✗ FAIL: C++/TS chests diverged"}`);
+  return ok;
+}
+
 const results = [
   runParityTest(),
   runSettleHashVector(),
@@ -1654,6 +1755,7 @@ const results = [
   runFogDuelVector(),
   runFogAbandonVector(),
   runFogConcessionChecks(),
+  runChestVectors(),
 ];
 runEquipParityVector();
 // A thrown error makes `node dist/game/parity_test.js` exit non-zero.
